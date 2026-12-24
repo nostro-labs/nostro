@@ -33,11 +33,20 @@ function movement(over: Partial<Movement> = {}): Movement {
     direction: 'credit',
     kind: 'transfer',
     amount: usdc('10'),
+    counterAmount: null,
     counterparty: null,
     muxedId: null,
     memo: null,
     entityId: null,
+    origin: null,
+    ledger: 1,
+    txHash: 'a'.repeat(64),
+    operationId: '1',
     occurredAt: new Date('2026-10-05T12:00:00Z'),
+    enrichment: 'complete',
+    disposition: 'pending',
+    ignoredReason: null,
+    createdAt: new Date('2026-10-05T12:00:00Z'),
     ...over,
   }
 }
@@ -60,7 +69,7 @@ describe('opening entries and doctor (#203)', () => {
 
   it('reports opening_mismatch when a stored opening is missing', async () => {
     const store = new MemoryStore()
-    await store.postJournalEntry({
+    await store.transaction((tx) => tx.postJournalEntry({
       tenantId: T,
       kind: 'opening',
       description: 'unbacked opening',
@@ -68,7 +77,7 @@ describe('opening entries and doctor (#203)', () => {
         { account: `assets:stellar:testnet:${ACCOUNT}`, role: 'cash', side: 'debit', amount: usdc('5'), expectationId: null, exceptionId: null },
         { account: 'equity:opening-balances', role: 'opening_balance', side: 'credit', amount: usdc('5'), expectationId: null, exceptionId: null },
       ],
-    })
+    }))
 
     const report = await doctor({ store, tenantId: T })
     expect(report.findings.map((f) => f.code)).toContain('opening_mismatch')
@@ -96,7 +105,7 @@ describe('account moves (#204)', () => {
 
     const entries: JournalEntry[] = [
       {
-        id: 'e1', tenantId: T, seq: 1, movementId: null, postingNo: null,
+        id: 'e1', tenantId: T, seq: 1, movementId: null, expectationId: null, reversesEntryId: null, postingNo: null,
         kind: 'reclass', effectiveAt: new Date(), postedAt: new Date(),
         description: 'Account migration: liabilities:a → liabilities:b',
         lines: [

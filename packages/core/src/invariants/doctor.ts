@@ -405,6 +405,7 @@ export async function doctor(options: DoctorOptions): Promise<DoctorReport> {
             movementId: null,
             entryId: entry.id,
             account: null,
+            asset: null,
           })
         }
         continue

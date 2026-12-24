@@ -28,6 +28,7 @@ export type FindingCode =
   | 'expectation_cancelled_with_allocations'
   // I2
   | 'balance_mismatch'
+  | 'opening_mismatch'
   // I3
   | 'journal_unbalanced'
   | 'journal_posting_sequence'

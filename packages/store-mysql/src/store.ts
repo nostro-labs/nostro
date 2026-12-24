@@ -1,4 +1,3 @@
-import { randomUUID, createHash } from 'node:crypto'
 import { createHash, randomUUID } from 'node:crypto'
 import mysql from 'mysql2/promise'
 import type { Pool, PoolConnection } from 'mysql2/promise'
@@ -113,7 +112,6 @@ import {
   movementOrder,
   assertNoRemovalBlockers,
   validateRemoveTenantInput,
-  parseAsset,
 } from '@nostro-labs/nostro'
 import {
   refundParts,

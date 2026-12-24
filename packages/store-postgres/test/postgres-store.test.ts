@@ -7,7 +7,7 @@
  */
 import { randomUUID } from 'node:crypto'
 import pg from 'pg'
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { StoreTx } from '@nostro-labs/nostro'
 import {
   DISPOSITIONS,
@@ -22,7 +22,6 @@ import {
   SchemaChecksumError,
   SchemaVersionError,
   TENANT_DELETE_ORDER,
-  doctor,
 } from '@nostro-labs/nostro'
 import { describeStoreConformance, describeStoreProperties, describeTenantAdminConformance } from '@nostro-labs/store-conformance'
 import { PostgresStore, STORE_CONTRACT_VERSION } from '../src/index.js'
@@ -155,11 +154,13 @@ if (pool === undefined) {
                   movementId: m.id,
                   decidedAt: new Date('2026-01-02T00:00:00Z'),
                   snapshot: {
-                    version: 1,
+                    engineVersion: 'test',
+                    decidedAt: '2026-01-02T00:00:00.000Z',
+                    options: {},
+                    inputs: {},
+                    evidence: null,
                     result: { outcome: 'ignore', reason: 'test' },
-                    candidates: [],
-                    chosen: null,
-                  },
+                  } as never,
                 })
               })
             } catch (err) {
