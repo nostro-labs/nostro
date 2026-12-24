@@ -63,6 +63,9 @@ func (c *Client) doJSON(ctx context.Context, method, path string, query url.Valu
 	if c.HTTPClient == nil {
 		c.HTTPClient = http.DefaultClient
 	}
+	if err := checkPath(path); err != nil {
+		return err
+	}
 	u := c.BaseURL + path
 	if len(query) > 0 {
 		u += "?" + query.Encode()
@@ -111,6 +114,22 @@ func listPath(path string, opts *ListOptions) (string, url.Values) {
 	return path, opts.query()
 }
 
+// checkPath refuses a path with an empty, "." or ".." segment. url.PathEscape
+// leaves dots alone, and a proxy that normalises the path would then send the
+// request to a different endpoint, e.g. /v1/entities/../accounts.
+func checkPath(path string) error {
+	p := path
+	if i := strings.IndexByte(p, '?'); i >= 0 {
+		p = p[:i]
+	}
+	for _, seg := range strings.Split(strings.TrimPrefix(p, "/"), "/") {
+		if seg == "" || seg == "." || seg == ".." {
+			return fmt.Errorf("nostro: invalid id in request path %q", path)
+		}
+	}
+	return nil
+}
+
 func joinPath(base string, parts ...string) string {
 	out := strings.TrimRight(base, "/")
 	for _, p := range parts {
@@ -135,6 +154,9 @@ func (c *Client) del(ctx context.Context, path string, query url.Values, out any
 func (c *Client) doRaw(ctx context.Context, method, path string, query url.Values, body any, accept string) ([]byte, int, error) {
 	if c.HTTPClient == nil {
 		c.HTTPClient = &http.Client{Timeout: 30 * time.Second}
+	}
+	if err := checkPath(path); err != nil {
+		return nil, 0, err
 	}
 	u := c.BaseURL + path
 	if len(query) > 0 {

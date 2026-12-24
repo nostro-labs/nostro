@@ -252,6 +252,18 @@ async function toApiError(response: FetchResponse): Promise<ApiError> {
   })
 }
 
+/**
+ * One path segment. `encodeURIComponent` leaves dots alone, and the URL
+ * parser then resolves `..` on the client, so `assignEntityAccount('..')`
+ * would POST to `/v1/accounts` instead.
+ */
+function segment(value: string): string {
+  if (value === '' || value === '.' || value === '..') {
+    throw new TypeError(`Not a valid id: ${JSON.stringify(value)}`)
+  }
+  return encodeURIComponent(value)
+}
+
 class Client implements NostroClient {
   private readonly doFetch: Fetch
 
@@ -365,7 +377,7 @@ class Client implements NostroClient {
   }
 
   unwatchAccount(account: string, params: UnwatchAccountParams = {}): Promise<void> {
-    return this.request({ method: 'DELETE', path: `/v1/accounts/${encodeURIComponent(account)}`, query: { ...params } })
+    return this.request({ method: 'DELETE', path: `/v1/accounts/${segment(account)}`, query: { ...params } })
   }
 
   listClaimableBalances(params: ListClaimableBalancesParams = {}): PageIterable<ClaimableBalanceEntry> {
@@ -397,15 +409,15 @@ class Client implements NostroClient {
   }
 
   getMovement(id: string): Promise<MovementDetail> {
-    return this.request({ method: 'GET', path: `/v1/movements/${encodeURIComponent(id)}` })
+    return this.request({ method: 'GET', path: `/v1/movements/${segment(id)}` })
   }
 
   getMovementSourceRecords(id: string): Promise<readonly SourceRecordJson[]> {
-    return this.request({ method: 'GET', path: `/v1/movements/${encodeURIComponent(id)}/source-records` })
+    return this.request({ method: 'GET', path: `/v1/movements/${segment(id)}/source-records` })
   }
 
   explainMovement(id: string): Promise<JsonObject> {
-    return this.request({ method: 'GET', path: `/v1/movements/${encodeURIComponent(id)}/explain` })
+    return this.request({ method: 'GET', path: `/v1/movements/${segment(id)}/explain` })
   }
 
   replayDecisions(params: ReplayDecisionsParams = {}): Promise<JsonObject> {
@@ -421,11 +433,11 @@ class Client implements NostroClient {
   }
 
   getSchedule(id: string): Promise<ScheduleJson> {
-    return this.request({ method: 'GET', path: `/v1/schedules/${encodeURIComponent(id)}` })
+    return this.request({ method: 'GET', path: `/v1/schedules/${segment(id)}` })
   }
 
   endSchedule(id: string): Promise<ScheduleJson> {
-    return this.request({ method: 'POST', path: `/v1/schedules/${encodeURIComponent(id)}/end` })
+    return this.request({ method: 'POST', path: `/v1/schedules/${segment(id)}/end` })
   }
 
   listExpectations(params: ListExpectationsParams = {}): PageIterable<ExpectationJson> {
@@ -445,19 +457,19 @@ class Client implements NostroClient {
   }
 
   getExpectation(id: string): Promise<ExpectationDetail> {
-    return this.request({ method: 'GET', path: `/v1/expectations/${encodeURIComponent(id)}` })
+    return this.request({ method: 'GET', path: `/v1/expectations/${segment(id)}` })
   }
 
   getPaymentRequest(id: string, params: GetPaymentRequestParams): Promise<PaymentRequest> {
-    return this.request({ method: 'GET', path: `/v1/expectations/${encodeURIComponent(id)}/payment-request`, query: { ...params } })
+    return this.request({ method: 'GET', path: `/v1/expectations/${segment(id)}/payment-request`, query: { ...params } })
   }
 
   cancelExpectation(id: string, body: CancelExpectationBody): Promise<ExpectationJson> {
-    return this.request({ method: 'POST', path: `/v1/expectations/${encodeURIComponent(id)}/cancel`, body })
+    return this.request({ method: 'POST', path: `/v1/expectations/${segment(id)}/cancel`, body })
   }
 
   amendExpectation(id: string, body: AmendExpectationBody): Promise<ExpectationJson> {
-    return this.request({ method: 'POST', path: `/v1/expectations/${encodeURIComponent(id)}/amend`, body })
+    return this.request({ method: 'POST', path: `/v1/expectations/${segment(id)}/amend`, body })
   }
 
   listExceptions(params: ListExceptionsParams = {}): PageIterable<ExceptionJson> {
@@ -465,11 +477,11 @@ class Client implements NostroClient {
   }
 
   getException(id: string): Promise<ExceptionDetail> {
-    return this.request({ method: 'GET', path: `/v1/exceptions/${encodeURIComponent(id)}` })
+    return this.request({ method: 'GET', path: `/v1/exceptions/${segment(id)}` })
   }
 
   resolveException(id: string, body: ExceptionDecision): Promise<Resolution> {
-    return this.request({ method: 'POST', path: `/v1/exceptions/${encodeURIComponent(id)}/resolve`, body })
+    return this.request({ method: 'POST', path: `/v1/exceptions/${segment(id)}/resolve`, body })
   }
 
   resolveExceptions(body: ResolveExceptionsBody): Promise<BatchResolution> {
@@ -477,7 +489,7 @@ class Client implements NostroClient {
   }
 
   reverseAllocation(id: string, body: ReverseAllocationBody): Promise<AllocationJson> {
-    return this.request({ method: 'POST', path: `/v1/allocations/${encodeURIComponent(id)}/reverse`, body })
+    return this.request({ method: 'POST', path: `/v1/allocations/${segment(id)}/reverse`, body })
   }
 
   listEvents(params: PagingParams = {}): PageIterable<JsonObject> {
@@ -489,7 +501,7 @@ class Client implements NostroClient {
   }
 
   getRound(id: string): Promise<Round> {
-    return this.request({ method: 'GET', path: `/v1/rounds/${encodeURIComponent(id)}` })
+    return this.request({ method: 'GET', path: `/v1/rounds/${segment(id)}` })
   }
 
   listWebhookConsumers(): PageIterable<JsonObject> {
@@ -497,15 +509,15 @@ class Client implements NostroClient {
   }
 
   webhookStatus(consumer: string): Promise<ConsumerStatus> {
-    return this.request({ method: 'GET', path: `/v1/webhooks/${encodeURIComponent(consumer)}/status` })
+    return this.request({ method: 'GET', path: `/v1/webhooks/${segment(consumer)}/status` })
   }
 
   webhookAttempts(consumer: string, params: WebhookAttemptsParams = {}): PageIterable<JsonObject> {
-    return this.paged(`/v1/webhooks/${encodeURIComponent(consumer)}/attempts`, { ...params })
+    return this.paged(`/v1/webhooks/${segment(consumer)}/attempts`, { ...params })
   }
 
   replayWebhook(consumer: string, body: ReplayWebhookBody): Promise<Rewind> {
-    return this.request({ method: 'POST', path: `/v1/webhooks/${encodeURIComponent(consumer)}/replay`, body })
+    return this.request({ method: 'POST', path: `/v1/webhooks/${segment(consumer)}/replay`, body })
   }
 
   listJournalEntries(params: ListJournalEntriesParams = {}): PageIterable<JournalEntryJson> {
@@ -517,7 +529,7 @@ class Client implements NostroClient {
   }
 
   reverseManualJournalEntry(id: string, body: ReverseJournalEntryBody): Promise<JournalEntryJson> {
-    return this.request({ method: 'POST', path: `/v1/journal/${encodeURIComponent(id)}/reverse`, body })
+    return this.request({ method: 'POST', path: `/v1/journal/${segment(id)}/reverse`, body })
   }
 
   exportJournal(params: JournalCsvParams = {}): Promise<string> {
@@ -592,13 +604,13 @@ class Client implements NostroClient {
   async listEntityAccounts(id: string): Promise<readonly AccountEntityRecord[]> {
     const res = await this.request<{ data: AccountEntityRecord[] }>({
       method: 'GET',
-      path: `/v1/entities/${encodeURIComponent(id)}/accounts`,
+      path: `/v1/entities/${segment(id)}/accounts`,
     })
     return res.data
   }
 
   assignEntityAccount(id: string, body: AssignEntityAccountBody): Promise<AccountEntityRecord> {
-    return this.request({ method: 'POST', path: `/v1/entities/${encodeURIComponent(id)}/accounts`, body })
+    return this.request({ method: 'POST', path: `/v1/entities/${segment(id)}/accounts`, body })
   }
 
   async listOpenings(params: ListOpeningsParams = {}): Promise<readonly AccountOpeningRecord[]> {
@@ -624,11 +636,11 @@ class Client implements NostroClient {
   }
 
   revokeOperatorKey(id: string): Promise<ApiKeySummaryRecord> {
-    return this.request({ method: 'DELETE', path: `/v1/operator/keys/${encodeURIComponent(id)}` })
+    return this.request({ method: 'DELETE', path: `/v1/operator/keys/${segment(id)}` })
   }
 
   exportAccounting(format: ExportFormat, body: ExportAccountingBody = {}): AsyncIterable<Uint8Array> {
-    return this.stream({ method: 'POST', path: `/v1/exports/${encodeURIComponent(format)}`, body })
+    return this.stream({ method: 'POST', path: `/v1/exports/${segment(format)}`, body })
   }
 
   exportMovementsCsv(params: MovementsCsvParams = {}): AsyncIterable<Uint8Array> {

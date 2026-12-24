@@ -265,6 +265,23 @@ describe('createClient', () => {
     }
   })
 
+  it('refuses ids that would resolve to another endpoint', async () => {
+    const urls: string[] = []
+    const observing = createClient({
+      baseUrl: 'http://127.0.0.1:1',
+      apiKey: KEY,
+      fetch: async (input) => {
+        urls.push(String(input))
+        throw new Error('offline')
+      },
+    })
+    for (const id of ['', '.', '..']) {
+      expect(() => observing.assignEntityAccount(id, { account: A })).toThrow(TypeError)
+      expect(() => observing.revokeOperatorKey(id)).toThrow(TypeError)
+    }
+    expect(urls).toEqual([])
+  })
+
   it('does not put the key in a URL', async () => {
     let seen = ''
     const observing = createClient({

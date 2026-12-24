@@ -27,6 +27,24 @@ _USER_AGENT = "nostro-python/0.1.0"
 _UNSET = object()
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """The API never redirects; a redirect means a proxy or a wrong base URL.
+
+    Following it would send the request (and, with a custom opener, possibly
+    the key) somewhere the caller did not choose, so it becomes an error.
+    """
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[no-untyped-def]
+        return None
+
+
+def _segment(value: str) -> str:
+    """Quote one path segment, refusing ids that URL parsers treat as dots."""
+    if value in ("", ".", ".."):
+        raise ValueError(f"not a valid id: {value!r}")
+    return urllib.parse.quote(value, safe="")
+
+
 def _body(**fields: Any) -> dict[str, Any]:
     """A request body without optional fields the caller did not supply.
 
@@ -75,7 +93,7 @@ class Client:
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
-        self.opener = opener if opener is not None else urllib.request.build_opener()
+        self.opener = opener if opener is not None else urllib.request.build_opener(_NoRedirect)
         self.timeout = timeout
 
     # ---- transport --------------------------------------------------------
@@ -102,7 +120,6 @@ class Client:
 
         data: bytes | None = None
         headers = {
-            "Authorization": f"Bearer {self.api_key}",
             "Accept": "text/csv" if raw else "application/json",
             "User-Agent": _USER_AGENT,
         }
@@ -111,6 +128,8 @@ class Client:
             headers["Content-Type"] = "application/json"
 
         request = urllib.request.Request(url, data=data, headers=headers, method=method)
+        # Unredirected: urllib copies ordinary headers onto a redirect, even to another host.
+        request.add_unredirected_header("Authorization", f"Bearer {self.api_key}")
         try:
             with self.opener.open(request, timeout=self.timeout) as response:
                 payload = response.read()
@@ -150,7 +169,6 @@ class Client:
 
         data: bytes | None = None
         headers = {
-            "Authorization": f"Bearer {self.api_key}",
             "Accept": "*/*",
             "User-Agent": _USER_AGENT,
         }
@@ -159,6 +177,8 @@ class Client:
             headers["Content-Type"] = "application/json"
 
         request = urllib.request.Request(url, data=data, headers=headers, method=method)
+        # Unredirected: urllib copies ordinary headers onto a redirect, even to another host.
+        request.add_unredirected_header("Authorization", f"Bearer {self.api_key}")
         try:
             with self.opener.open(request, timeout=self.timeout) as response:
                 while True:
@@ -219,7 +239,7 @@ class Client:
 
     def unwatch_account(self, account: str, *, force: bool | None = None) -> None:
         """DELETE /v1/accounts/{account} -- stop watching it."""
-        return self._request("DELETE", f"/v1/accounts/{urllib.parse.quote(account, safe='')}", params={"force": force})
+        return self._request("DELETE", f"/v1/accounts/{_segment(account)}", params={"force": force})
 
     # ---- movements and decisions ------------------------------------------
 
@@ -330,15 +350,15 @@ class Client:
 
     def get_movement(self, id: str) -> dict[str, Any]:
         """GET /v1/movements/{id} -- a movement with its allocations and more."""
-        return self._request("GET", f"/v1/movements/{urllib.parse.quote(id, safe='')}")
+        return self._request("GET", f"/v1/movements/{_segment(id)}")
 
     def get_movement_source_records(self, id: str) -> list[dict[str, Any]]:
         """GET /v1/movements/{id}/source-records -- the retained Horizon records behind a movement."""
-        return self._request("GET", f"/v1/movements/{urllib.parse.quote(id, safe='')}/source-records")
+        return self._request("GET", f"/v1/movements/{_segment(id)}/source-records")
 
     def explain_movement(self, id: str) -> dict[str, Any]:
         """GET /v1/movements/{id}/explain -- recorded vs current decision."""
-        return self._request("GET", f"/v1/movements/{urllib.parse.quote(id, safe='')}/explain")
+        return self._request("GET", f"/v1/movements/{_segment(id)}/explain")
 
     def replay_decisions(
         self,
@@ -409,11 +429,11 @@ class Client:
 
     def get_schedule(self, id: str) -> dict[str, Any]:
         """GET /v1/schedules/{id}."""
-        return self._request("GET", f"/v1/schedules/{urllib.parse.quote(id, safe='')}")
+        return self._request("GET", f"/v1/schedules/{_segment(id)}")
 
     def end_schedule(self, id: str) -> dict[str, Any]:
         """POST /v1/schedules/{id}/end."""
-        return self._request("POST", f"/v1/schedules/{urllib.parse.quote(id, safe='')}/end")
+        return self._request("POST", f"/v1/schedules/{_segment(id)}/end")
 
     # ---- expectations ------------------------------------------------------
 
@@ -500,7 +520,7 @@ class Client:
 
     def get_expectation(self, id: str) -> dict[str, Any]:
         """GET /v1/expectations/{id} -- with its allocations."""
-        return self._request("GET", f"/v1/expectations/{urllib.parse.quote(id, safe='')}")
+        return self._request("GET", f"/v1/expectations/{_segment(id)}")
 
     def get_payment_request(self, id: str, *, network: str) -> dict[str, Any]:
         """GET /v1/expectations/{id}/payment-request?network=... -- what a payer needs.
@@ -512,7 +532,7 @@ class Client:
         """
         return self._request(
             "GET",
-            f"/v1/expectations/{urllib.parse.quote(id, safe='')}/payment-request",
+            f"/v1/expectations/{_segment(id)}/payment-request",
             params={"network": network},
         )
 
@@ -561,7 +581,7 @@ class Client:
     def cancel_expectation(self, id: str, *, reason: str) -> dict[str, Any]:
         """POST /v1/expectations/{id}/cancel."""
         return self._request(
-            "POST", f"/v1/expectations/{urllib.parse.quote(id, safe='')}/cancel", body={"reason": reason}
+            "POST", f"/v1/expectations/{_segment(id)}/cancel", body={"reason": reason}
         )
 
     def amend_expectation(
@@ -594,7 +614,7 @@ class Client:
         }
         body = {key: value for key, value in fields.items() if value is not _UNSET}
         return self._request(
-            "POST", f"/v1/expectations/{urllib.parse.quote(id, safe='')}/amend", body=body
+            "POST", f"/v1/expectations/{_segment(id)}/amend", body=body
         )
 
     # ---- exceptions --------------------------------------------------------
@@ -650,7 +670,7 @@ class Client:
 
     def get_exception(self, id: str) -> dict[str, Any]:
         """GET /v1/exceptions/{id} -- with its movement and expectation."""
-        return self._request("GET", f"/v1/exceptions/{urllib.parse.quote(id, safe='')}")
+        return self._request("GET", f"/v1/exceptions/{_segment(id)}")
 
     def resolve_exception(self, id: str, *, decision: dict[str, Any]) -> dict[str, Any]:
         """POST /v1/exceptions/{id}/resolve -- apply, ignore or close.
@@ -660,7 +680,7 @@ class Client:
         are sent as decimal strings.
         """
         return self._request(
-            "POST", f"/v1/exceptions/{urllib.parse.quote(id, safe='')}/resolve", body=decision
+            "POST", f"/v1/exceptions/{_segment(id)}/resolve", body=decision
         )
 
     def resolve_exceptions(self, *, mode: str, decisions: list[dict[str, Any]]) -> dict[str, Any]:
@@ -670,7 +690,7 @@ class Client:
     def reverse_allocation(self, id: str, *, reason: str) -> dict[str, Any]:
         """POST /v1/allocations/{id}/reverse -- undo a live allocation for manual review."""
         return self._request(
-            "POST", f"/v1/allocations/{urllib.parse.quote(id, safe='')}/reverse", body={"reason": reason}
+            "POST", f"/v1/allocations/{_segment(id)}/reverse", body={"reason": reason}
         )
 
     # ---- periods and point-in-time reports --------------------------------
@@ -737,7 +757,7 @@ class Client:
 
     def get_round(self, id: str) -> dict[str, Any]:
         """GET /v1/rounds/{id} -- a round's status and summary."""
-        return self._request("GET", f"/v1/rounds/{urllib.parse.quote(id, safe='')}")
+        return self._request("GET", f"/v1/rounds/{_segment(id)}")
 
     # ---- webhook delivery status -------------------------------------------
 
@@ -751,7 +771,7 @@ class Client:
 
     def webhook_status(self, consumer: str) -> dict[str, Any]:
         """GET /v1/webhooks/{consumer}/status -- position, lag and outcomes."""
-        return self._request("GET", f"/v1/webhooks/{urllib.parse.quote(consumer, safe='')}/status")
+        return self._request("GET", f"/v1/webhooks/{_segment(consumer)}/status")
 
     def webhook_attempts_page(
         self,
@@ -764,7 +784,7 @@ class Client:
         """GET /v1/webhooks/{consumer}/attempts -- one page, newest first."""
         return self._request(
             "GET",
-            f"/v1/webhooks/{urllib.parse.quote(consumer, safe='')}/attempts",
+            f"/v1/webhooks/{_segment(consumer)}/attempts",
             params={"after": after, "limit": limit, "outcome": outcome},
         )
 
@@ -788,7 +808,7 @@ class Client:
         """POST /v1/webhooks/{consumer}/replay -- rewind a consumer (CAS)."""
         return self._request(
             "POST",
-            f"/v1/webhooks/{urllib.parse.quote(consumer, safe='')}/replay",
+            f"/v1/webhooks/{_segment(consumer)}/replay",
             body={"expectedSeq": expectedSeq, "toSeq": toSeq, "actor": actor},
         )
 
@@ -881,7 +901,7 @@ class Client:
         """POST /v1/journal/{id}/reverse -- reverse a manual entry exactly once."""
         return self._request(
             "POST",
-            f"/v1/journal/{urllib.parse.quote(id, safe='')}/reverse",
+            f"/v1/journal/{_segment(id)}/reverse",
             body=_body(reason=reason, note=note, postedBy=postedBy, effectiveAt=effectiveAt),
         )
 
@@ -1006,13 +1026,13 @@ class Client:
 
     def list_entity_accounts(self, entity_id: str) -> list[dict[str, Any]]:
         """GET /v1/entities/{id}/accounts."""
-        return (self._request("GET", f"/v1/entities/{urllib.parse.quote(entity_id, safe='')}/accounts") or {}).get("data") or []
+        return (self._request("GET", f"/v1/entities/{_segment(entity_id)}/accounts") or {}).get("data") or []
 
     def assign_entity_account(self, entity_id: str, *, account: str, network: str | None = None) -> dict[str, Any]:
         """POST /v1/entities/{id}/accounts."""
         return self._request(
             "POST",
-            f"/v1/entities/{urllib.parse.quote(entity_id, safe='')}/accounts",
+            f"/v1/entities/{_segment(entity_id)}/accounts",
             body=_body(account=account, network=network),
         )
 
@@ -1034,7 +1054,7 @@ class Client:
 
     def revoke_operator_key(self, key_id: str) -> dict[str, Any]:
         """DELETE /v1/operator/keys/{id}."""
-        return self._request("DELETE", f"/v1/operator/keys/{urllib.parse.quote(key_id, safe='')}")
+        return self._request("DELETE", f"/v1/operator/keys/{_segment(key_id)}")
 
     # ---- streaming exports (issue #251) ------------------------------------
 
@@ -1045,7 +1065,7 @@ class Client:
             clean["from"] = clean.pop("from_")
         if "to_" in clean:
             clean["to"] = clean.pop("to_")
-        return self._stream("POST", f"/v1/exports/{urllib.parse.quote(format, safe='')}", body=clean)
+        return self._stream("POST", f"/v1/exports/{_segment(format)}", body=clean)
 
     def export_movements_csv(self, **params: Any) -> Iterator[bytes]:
         """GET /v1/movements.csv -- stream movements CSV."""
