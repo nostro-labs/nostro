@@ -191,6 +191,21 @@ export class HorizonClient {
     }
   }
 
+  /**
+   * The URL as error messages show it: the host and the request path only.
+   * Providers often put the API key in the base URL's path or userinfo, and
+   * these messages end up in lastError, rounds and logs that tenants read.
+   */
+  private describe(url: string): string {
+    let host = 'horizon'
+    try {
+      host = new URL(this.base).host
+    } catch {
+      // keep the placeholder
+    }
+    return url.startsWith(this.base) ? `${host}${url.slice(this.base.length)}` : host
+  }
+
   url(path: string, query: Readonly<Record<string, QueryValue>> = {}): string {
     const params = new URLSearchParams()
     for (const [k, v] of Object.entries(query)) if (v !== undefined) params.set(k, String(v))
@@ -260,7 +275,7 @@ export class HorizonClient {
         : err instanceof Error
           ? err.message
           : String(err)
-      return new HorizonError(`GET ${url} failed: ${reason}`, 0, null, null, true)
+      return new HorizonError(`GET ${this.describe(url)} failed: ${reason}`, 0, null, null, true)
     }
     try {
       let response: Response
@@ -286,7 +301,7 @@ export class HorizonClient {
     }
     if (response.ok) {
       if (body === null) {
-        throw new HorizonError(`GET ${url} returned a non-JSON body`, response.status, null, null, true)
+        throw new HorizonError(`GET ${this.describe(url)} returned a non-JSON body`, response.status, null, null, true)
       }
       return { body, latestLedger: parseLatestLedger(response.headers.get('latest-ledger')) }
     }
@@ -295,7 +310,7 @@ export class HorizonClient {
     const title = typeof problem.title === 'string' ? problem.title : response.statusText
     const detail = typeof problem.detail === 'string' ? `: ${problem.detail}` : ''
     throw new HorizonError(
-      `GET ${url} → ${response.status} ${title}${detail}`,
+      `GET ${this.describe(url)} → ${response.status} ${title}${detail}`,
       response.status,
       typeof problem.type === 'string' ? problem.type : null,
       problem.extras !== null && typeof problem.extras === 'object'

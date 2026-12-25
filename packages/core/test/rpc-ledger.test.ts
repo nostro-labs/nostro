@@ -44,3 +44,24 @@ it('retries 429 while honouring Retry-After', async () => {
   expect(await client.getHealth()).toEqual({ status: 'healthy' })
   expect(fetchMock).toHaveBeenCalledTimes(2)
 })
+
+it('times out a response whose body never arrives', async () => {
+  vi.stubGlobal('fetch', vi.fn(async (_url: string, init: { signal: AbortSignal }) => {
+    const stalled = new ReadableStream({
+      start(controller) {
+        init.signal.addEventListener('abort', () => controller.error(new DOMException('aborted', 'AbortError')))
+      },
+    })
+    return new Response(stalled, { status: 200 })
+  }))
+  const client = new StellarRpcClient({ url: 'https://rpc.test', timeoutMs: 50 })
+  await expect(client.getEvents({})).rejects.toThrow()
+})
+
+it('fails instead of waiting out a Retry-After longer than a minute', async () => {
+  const fetchMock = vi.fn(async () => json({ error: { code: 429, message: 'later' } }, 429, { 'Retry-After': '2000000' }))
+  vi.stubGlobal('fetch', fetchMock)
+  const client = new StellarRpcClient({ url: 'https://rpc.test' })
+  await expect(client.getEvents({})).rejects.toBeInstanceOf(StellarRpcError)
+  expect(fetchMock).toHaveBeenCalledTimes(1)
+})

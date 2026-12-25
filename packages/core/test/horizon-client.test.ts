@@ -47,6 +47,21 @@ function client(replies: Reply[], options: Partial<ConstructorParameters<typeof 
 }
 
 describe('HorizonClient', () => {
+  it('keeps a key in the base URL out of error messages', async () => {
+    const replies = [
+      problem(403, 'forbidden'),
+      new Response('not json', { status: 200 }),
+      new TypeError('fetch failed'),
+    ]
+    for (const reply of replies) {
+      const { horizon } = client([reply], { url: 'https://user:pw@provider.example/api-key/SECRET123/', retries: 0 })
+      const err = await horizon.get('/accounts/GA').catch((e: unknown) => e)
+      expect(err).toBeInstanceOf(HorizonError)
+      expect((err as Error).message).toContain('provider.example/accounts/GA')
+      expect((err as Error).message).not.toMatch(/SECRET123|api-key|user|pw@/)
+    }
+  })
+
   it('builds URLs that keep a path prefix and drop undefined parameters', () => {
     const { horizon } = client([])
     expect(horizon.url('/accounts/GA/effects', { order: 'asc', limit: 200, cursor: undefined })).toBe(

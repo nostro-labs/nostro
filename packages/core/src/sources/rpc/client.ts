@@ -162,8 +162,11 @@ export class StellarRpcClient implements StellarRpcLike {
     let attempt = 0
     while (true) {
       const controller = new AbortController()
+      // The timeout spans the body read too: a server that sends headers and
+      // then stalls must not hang the sync.
       const timer = setTimeout(() => controller.abort(), this.timeoutMs)
       let res: Response
+      let body: { result?: T; error?: { code: number; message: string } } | null = null
       try {
         res = await this.fetch(this.url, {
           method: 'POST',
@@ -171,25 +174,30 @@ export class StellarRpcClient implements StellarRpcLike {
           body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
           signal: controller.signal,
         })
+        if (res.ok) body = (await res.json()) as { result?: T; error?: { code: number; message: string } }
       } finally {
         clearTimeout(timer)
       }
 
-      // Honour Retry-After on 429 / 5xx
+      // Honour Retry-After on 429 / 5xx, within limits: a provider must not
+      // be able to park the sync for days.
       if ((res.status === 429 || res.status >= 500) && attempt < this.maxRetries) {
-        const retryAfter = Number(res.headers.get('Retry-After') ?? 1)
-        await sleep(retryAfter * 1000)
+        const asked = Number(res.headers.get('Retry-After') ?? 1)
+        const seconds = Number.isFinite(asked) && asked >= 0 ? asked : 1
+        if (seconds * 1000 > MAX_RETRY_AFTER_MS) throw new StellarRpcError(res.status, `HTTP ${res.status}`)
+        await sleep(seconds * 1000)
         attempt++
         continue
       }
-      if (!res.ok) throw new StellarRpcError(res.status, `HTTP ${res.status}`)
-
-      const body = (await res.json()) as { result?: T; error?: { code: number; message: string } }
+      if (!res.ok || body === null) throw new StellarRpcError(res.status, `HTTP ${res.status}`)
       if (body.error) throw new StellarRpcError(body.error.code, body.error.message)
       return body.result as T
     }
   }
 }
+
+/** The longest Retry-After the client waits out; beyond it, it fails the call. */
+const MAX_RETRY_AFTER_MS = 60_000
 
 function isLedger(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value > 0 && value <= 0xffffffff
