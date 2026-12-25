@@ -1278,13 +1278,14 @@ export const scheduleBody = {
   properties: {
     dueAfterDays: { type: 'integer', minimum: 0, maximum: 3650000 },
     expiresAfterDays: { type: 'integer', minimum: 0, maximum: 3650000 },
-    referencePattern: { type: 'string', minLength: 1 },
-    account: { type: 'string', minLength: 1 },
+    // {period} expands to at most 10 characters, so 200 keeps every reference within 256.
+    referencePattern: { type: 'string', minLength: 1, maxLength: 200 },
+    account: { type: 'string', pattern: ACCOUNT },
     amount: { type: 'string', pattern: '^[0-9]+(\\.[0-9]+)?$' },
     asset: { type: 'string' },
     direction: { type: 'string', enum: ['credit','debit'] },
     memo: { type: 'object', additionalProperties: false, required: ['type','value'], properties: { type: { type: 'string', enum: ['text','id','hash','return'] }, value: { type: 'string' } } },
-    payers: { type: 'array', items: { type: 'string' } },
+    payers: { type: 'array', maxItems: 100, items: { type: 'string', pattern: ACCOUNT } },
     cadence: {
       oneOf: [
         { type: 'object', additionalProperties: false, required: ['kind'], properties: { kind: { const: 'daily' } } },

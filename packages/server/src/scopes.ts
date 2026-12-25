@@ -10,7 +10,8 @@
  * - `journal`: post manual journal entries, close and reopen periods, and move account balances.
  * - `accounts`: start and stop watching an account, create entities, and assign accounts. Reading needs `read`.
  * - `audit`: read the API write audit log (`GET /v1/audit`).
- * - `operator`: manage API keys across tenants (`/v1/operator/keys`). Never granted implicitly.
+ * - `operator`: manage API keys across tenants (`/v1/operator/keys`) and register tokens
+ *   (`POST /v1/tokens`), which every tenant's amounts use. Never granted implicitly.
  */
 export const SCOPES = ['read', 'events', 'webhooks', 'expectations', 'exceptions', 'journal', 'accounts', 'audit'] as const
 export const ALL_SCOPES = [...SCOPES, 'operator'] as const
@@ -79,7 +80,7 @@ export const ROUTE_SCOPES: Readonly<Record<string, Scope>> = {
   'DELETE /v1/accounts/:account': 'accounts',
   'GET /v1/claimable-balances': 'read',
   'GET /v1/tokens': 'read',
-  'POST /v1/tokens': 'accounts',
+  'POST /v1/tokens': 'operator',
   'GET /v1/entities': 'read',
   'POST /v1/entities': 'accounts',
   'GET /v1/entities/:id/accounts': 'read',

@@ -592,12 +592,22 @@ export function createServer(options: ServerOptions): FastifyInstance {
 
       v1.addHook('preParsing', async (request, _reply, payload) => {
         if (request.auditRequestId === undefined) return payload
+        // This hook runs before Fastify's body parser enforces bodyLimit, so
+        // it has to enforce the limit itself or buffer any amount of data.
+        const limit = request.routeOptions.bodyLimit ?? 64 * 1024
+        const tooLarge = () => new HttpProblem(413, 'body_too_large', 'The request body is larger than this route accepts.')
+        const declared = Number(request.headers['content-length'])
+        if (Number.isFinite(declared) && declared > limit) throw tooLarge()
         const chunks: Buffer[] = []
         const hash = createHash('sha256')
         let totalBytes = 0
         for await (const chunk of payload) {
           const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
           totalBytes += buf.length
+          if (totalBytes > limit) {
+            payload.destroy()
+            throw tooLarge()
+          }
           hash.update(buf)
           chunks.push(buf)
         }
