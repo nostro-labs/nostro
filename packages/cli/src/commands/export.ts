@@ -169,7 +169,8 @@ async function emit(
       if (handle === undefined) {
         const temp = `${target}.${process.pid}.${part.file}.partial`
         temps.set(part.file, temp)
-        handle = await open(temp, 'wx')
+        // The books are private: readable by the owner only, whatever the umask.
+        handle = await open(temp, 'wx', 0o600)
         handles.set(part.file, handle)
       }
       for (const row of part.rows) {
@@ -182,7 +183,7 @@ async function emit(
     handles.clear()
     if (temps.size === 0) {
       const temp = `${target}.${process.pid}.1.partial`
-      await writeFile(temp, '', { flag: 'wx' })
+      await writeFile(temp, '', { flag: 'wx', mode: 0o600 })
       temps.set(1, temp)
     }
   } catch (err) {

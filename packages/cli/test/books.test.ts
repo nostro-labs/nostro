@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import Database from 'better-sqlite3'
 import { describe, expect, it } from 'vitest'
@@ -216,6 +216,7 @@ describe('nostro export', () => {
       stdout: `Wrote 6 journal line(s) to ${path}.\n`,
     })
     expect(readFileSync(path, 'utf8')).toBe((await nostro(cwd, ['export'])).stdout)
+    expect(statSync(path).mode & 0o777).toBe(0o600)
 
     writeFileSync(path, 'mine')
     const again = await nostro(cwd, ['export', '--output', 'journal.csv'])

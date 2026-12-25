@@ -1,4 +1,4 @@
-import { existsSync, writeFileSync } from 'node:fs'
+import { existsSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import Database from 'better-sqlite3'
@@ -171,6 +171,11 @@ describe('nostro migrate', () => {
     const dumpFile = join(srcCwd, 'acme.ndjson')
     const dumped = await nostro(srcCwd, ['dump', '--tenant', 'acme', '--output', dumpFile])
     expect(dumped.code).toBe(0)
+    expect(statSync(dumpFile).mode & 0o777).toBe(0o600)
+    const again = await nostro(srcCwd, ['dump', '--tenant', 'acme', '--output', dumpFile])
+    expect(again.code).not.toBe(0)
+    expect(again.stderr).toContain('--force')
+    expect((await nostro(srcCwd, ['dump', '--tenant', 'acme', '--output', dumpFile, '--force'])).code).toBe(0)
 
     const dstCwd = await migrated()
     const loaded = await nostro(dstCwd, ['load', dumpFile])
