@@ -14,13 +14,13 @@ describe('container security contract', () => {
     expect(dockerfile).not.toMatch(/SECRET_KEY|PRIVATE_KEY|SIGNING|SEED|MNEMONIC/)
   })
 
-  it('smoke script uses the real API key and port contract without a healthcheck assumption', () => {
+  it('smoke script uses the real API key, port and healthcheck contract', () => {
     const smoke = read('scripts/smoke-image.sh')
     expect(smoke).toContain('NOSTRO_API_KEYS=')
     expect(smoke).toContain('/v1/health')
-    expect(smoke).toContain('PORT="${PORT:-8080}"')
+    expect(smoke).toContain('127.0.0.1::8080')
+    expect(smoke).toContain('[ "$code" = "401" ]')
+    expect(smoke).toContain('id -u')
     expect(smoke).not.toContain('NOSTRO_API_KEY=')
-    expect(smoke).not.toContain('openapi.json')
-    expect(smoke).not.toContain('.State.Health.Status')
   })
 })

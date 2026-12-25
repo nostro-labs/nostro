@@ -31,7 +31,7 @@ Each claim has an ID and executable/static proof. Test proofs use `path::describ
 - `SEC-LIB-02` (packages/core/test/matching.test.ts::decide: refusing a confident match > refuses a second payment to a settled expectation as a duplicate): A memo/reference match against an already-settled expectation is reported as duplicate, not re-settled.
 - `SEC-LIB-03` (packages/core/test/reconcile.test.ts::reconcile > catches a second payment quoting a settled text reference as a duplicate): Reconciliation records duplicate settled-reference payments as exceptions.
 - `SEC-LIB-04` (packages/core/test/reconcile.test.ts::reconcile > leaves nothing pending and is a no-op when run again): Replay/re-delivery of the same movement is idempotent (no double business effect).
-- `SEC-LIB-05` (packages/core/test/doctor.test.ts::doctor > reports a source that omitted a payment (I2)): Missing source movements are detected by invariant/balance cross-checks.
+- `SEC-LIB-05` (packages/core/test/balances.test.ts::doctor with attest > reports a balance mismatch as an I2 error, and the movements it caught up): Missing source movements are detected by invariant/balance cross-checks.
 - `SEC-LIB-06` (packages/core/test/security-surface.test.ts::security surface > does not expose secret-key or transaction-signing APIs): Core package exports no secret-key/signing API.
 
 #### Webhooks (`@nostro-labs/nostro` webhooks) — SEC-HOOK-*
@@ -59,6 +59,6 @@ Each claim has an ID and executable/static proof. Test proofs use `path::describ
 #### Container image — SEC-CONTAINER-*
 
 - `SEC-CONTAINER-01` (packages/cli/test/container-contract.test.ts::container security contract > runs as non-root and does not bake in secrets or signing material): Docker image runs as non-root `USER node`, exposes only service port, and contains no secret/signing key env or material.
-- `SEC-CONTAINER-02` (packages/cli/test/container-contract.test.ts::container security contract > smoke script uses the real API key and port contract without a healthcheck assumption): Smoke script exercises the real container contract (`NOSTRO_API_KEYS`, port 8080, migrate/serve/health/401/clean stop).
+- `SEC-CONTAINER-02` (packages/cli/test/container-contract.test.ts::container security contract > smoke script uses the real API key, port and healthcheck contract): Smoke script exercises the real container contract (`NOSTRO_API_KEYS`, port 8080, migrate/serve/health/401/non-root/clean stop).
 
 Static claims are verified by `scripts/check-security-claims.mjs`, which also verifies every test-linked claim exists and passes.

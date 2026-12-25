@@ -18,11 +18,17 @@ const smoke = read('scripts/smoke-image.sh')
 const authSrc = read('packages/server/src/auth.ts')
 const serverSrc = read('packages/server/src/server.ts')
 
-const claims = [...security.matchAll(/^- `(SEC-[A-Z]+-\d+)` \(([^)]+)\):/gm)].map((m) => ({
-  id: m[1],
-  proof: m[2],
-}))
+// A proof's test name may itself contain parentheses, so the proof runs to the
+// last "):" on the line. Every claim line must parse: one that does not would
+// otherwise be skipped without a word.
+const claimLines = security.split('\n').filter((line) => /^- `SEC-/.test(line))
+const claims = claimLines.map((line) => {
+  const m = /^- `(SEC-[A-Z]+-\d+)` \((.+)\):[^)]*$/.exec(line)
+  if (!m) fail(`cannot read the proof of: ${line}`)
+  return { id: m[1], proof: m[2] }
+})
 if (claims.length < 12) fail(`expected at least 12 claims, found ${claims.length}`)
+const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 const ids = new Set()
 for (const claim of claims) {
@@ -44,14 +50,21 @@ for (const claim of claims) {
   if (!testSrc.includes(`it('${testName}'`) && !testSrc.includes(`it("${testName}"`) && !testSrc.includes(`it(\`${testName}\``)) {
     fail(`claim ${claim.id} references missing test "${testName}" in ${file}`)
   }
-  const run = spawnSync('pnpm', ['exec', 'vitest', 'run', file, '-t', `${describeName} ${testName}`], {
+  // vitest exits 0 when -t matches nothing, so count the tests that passed.
+  const run = spawnSync('pnpm', ['exec', 'vitest', 'run', file, '-t', escapeRegExp(`${describeName} ${testName}`), '--reporter=json'], {
     cwd: root,
     stdio: 'pipe',
     encoding: 'utf8',
   })
-  if (run.status !== 0) {
+  let passed = 0
+  try {
+    passed = JSON.parse(run.stdout.slice(run.stdout.indexOf('{'))).numPassedTests
+  } catch {
+    passed = 0
+  }
+  if (run.status !== 0 || passed < 1) {
     const out = `${run.stdout}\n${run.stderr}`.slice(-2000)
-    fail(`claim ${claim.id} test did not pass: ${file} :: ${describeName} > ${testName}\n${out}`)
+    fail(`claim ${claim.id} test did not pass (${passed} passed): ${file} :: ${describeName} > ${testName}\n${out}`)
   }
 }
 
@@ -89,10 +102,10 @@ mustNotContain('Dockerfile', dockerfile, 'SEED')
 
 mustContain('smoke-image.sh', smoke, 'NOSTRO_API_KEYS=')
 mustContain('smoke-image.sh', smoke, '/v1/health')
-mustContain('smoke-image.sh', smoke, 'PORT="${PORT:-8080}"')
+mustContain('smoke-image.sh', smoke, '127.0.0.1::8080')
+mustContain('smoke-image.sh', smoke, '[ "$code" = "401" ]')
+mustContain('smoke-image.sh', smoke, 'id -u')
 mustNotContain('smoke-image.sh', smoke, 'NOSTRO_API_KEY=')
-mustNotContain('smoke-image.sh', smoke, 'openapi.json')
-mustNotContain('smoke-image.sh', smoke, '.State.Health.Status')
 
 const engines = pkg.engines?.node
 if (engines !== '>=22.0.0') fail(`root package.json engines.node must be >=22.0.0, got ${engines}`)
