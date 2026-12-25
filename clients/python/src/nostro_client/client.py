@@ -77,6 +77,20 @@ def _asset_of(amount: Any, asset: str | None) -> str | None:
     return asset
 
 
+def _limit_body(account: str, asset: str, min_amount: Any, max_amount: Any) -> dict[str, Any]:
+    """A wallet limit body with both bounds as exact decimal strings.
+
+    ``_normalize_amounts`` only converts fields named ``amount``, so the
+    bounds go through ``as_amount_str`` here; floats are refused.
+    """
+    return _body(
+        account=account,
+        asset=asset,
+        minAmount=None if min_amount is None else as_amount_str(min_amount),
+        maxAmount=None if max_amount is None else as_amount_str(max_amount),
+    )
+
+
 class Client:
     """Talks to one nostro tenant, identified by ``api_key``.
 
@@ -240,6 +254,121 @@ class Client:
     def unwatch_account(self, account: str, *, force: bool | None = None) -> None:
         """DELETE /v1/accounts/{account} -- stop watching it."""
         return self._request("DELETE", f"/v1/accounts/{_segment(account)}", params={"force": force})
+
+    # ---- claimable balances, tokens and wallet limits ----------------------
+
+    def list_claimable_balances_page(
+        self,
+        *,
+        after: int | None = None,
+        limit: int | None = None,
+        account: str | None = None,
+        network: str | None = None,
+        status: str | None = None,
+        all: bool | None = None,
+    ) -> dict[str, Any]:
+        """GET /v1/claimable-balances -- one page of claimable balances.
+
+        ``status`` is ``"waiting"``, ``"claimed"`` or ``"gone"``. By default only
+        assets the account expects or holds are listed; ``all=True`` lists every
+        one. Each row carries ``matchingExpectation`` when its memo matches an
+        open expectation. Amounts are decimal strings.
+        """
+        return self._request(
+            "GET",
+            "/v1/claimable-balances",
+            params={
+                "after": after,
+                "limit": limit,
+                "account": account,
+                "network": network,
+                "status": status,
+                "all": all,
+            },
+        )
+
+    def list_claimable_balances(
+        self,
+        *,
+        after: int | None = None,
+        limit: int | None = None,
+        account: str | None = None,
+        network: str | None = None,
+        status: str | None = None,
+        all: bool | None = None,
+    ) -> Iterator[dict[str, Any]]:
+        """Iterate over claimable balances, following ``next`` across pages."""
+        return self._paginate(
+            self.list_claimable_balances_page,
+            after=after,
+            limit=limit,
+            account=account,
+            network=network,
+            status=status,
+            all=all,
+        )
+
+    def list_tokens(self, *, network: str | None = None, limit: int | None = None) -> list[dict[str, Any]]:
+        """GET /v1/tokens -- registered tokens and their fixed decimals."""
+        return (self._request("GET", "/v1/tokens", params={"network": network, "limit": limit}) or {}).get("data") or []
+
+    def register_token(
+        self,
+        *,
+        network: str,
+        asset: str,
+        decimals: int,
+        canonicalAsset: str | None = None,
+        contractId: str | None = None,
+        symbol: str | None = None,
+        name: str | None = None,
+    ) -> dict[str, Any]:
+        """POST /v1/tokens -- register a token and fix its decimals.
+
+        Needs a key with the ``operator`` scope: every tenant's amounts use the
+        registration.
+        """
+        return self._request(
+            "POST",
+            "/v1/tokens",
+            body=_body(
+                network=network,
+                asset=asset,
+                decimals=decimals,
+                canonicalAsset=canonicalAsset,
+                contractId=contractId,
+                symbol=symbol,
+                name=name,
+            ),
+        )
+
+    def list_wallet_limits(self, *, account: str | None = None, asset: str | None = None) -> list[dict[str, Any]]:
+        """GET /v1/limits -- configured minimum and maximum wallet balances."""
+        return (self._request("GET", "/v1/limits", params={"account": account, "asset": asset}) or {}).get("data") or []
+
+    def set_wallet_limit(
+        self, *, account: str, asset: str, minAmount: Any = None, maxAmount: Any = None
+    ) -> dict[str, Any]:
+        """PUT /v1/limits -- set or update the balance limit of one wallet and asset.
+
+        ``minAmount``/``maxAmount`` are decimal strings, ``Decimal`` or ``Money``
+        (never floats); a bound left out is cleared.
+        """
+        return self._request(
+            "PUT", "/v1/limits", body=_limit_body(account, asset, minAmount, maxAmount)
+        )
+
+    def create_wallet_limit(
+        self, *, account: str, asset: str, minAmount: Any = None, maxAmount: Any = None
+    ) -> dict[str, Any]:
+        """POST /v1/limits -- the same upsert as :meth:`set_wallet_limit`, sent as POST."""
+        return self._request(
+            "POST", "/v1/limits", body=_limit_body(account, asset, minAmount, maxAmount)
+        )
+
+    def remove_wallet_limit(self, *, account: str, asset: str) -> None:
+        """DELETE /v1/limits -- remove the limit of one wallet and asset (404 if none)."""
+        return self._request("DELETE", "/v1/limits", params={"account": account, "asset": asset})
 
     # ---- movements and decisions ------------------------------------------
 

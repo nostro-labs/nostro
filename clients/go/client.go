@@ -146,6 +146,9 @@ func (c *Client) get(ctx context.Context, path string, query url.Values, out any
 func (c *Client) post(ctx context.Context, path string, body any, out any) error {
 	return c.doJSON(ctx, http.MethodPost, path, nil, body, out)
 }
+func (c *Client) put(ctx context.Context, path string, body any, out any) error {
+	return c.doJSON(ctx, http.MethodPut, path, nil, body, out)
+}
 func (c *Client) del(ctx context.Context, path string, query url.Values, out any) error {
 	return c.doJSON(ctx, http.MethodDelete, path, query, nil, out)
 }
@@ -270,6 +273,71 @@ func (c *Client) UnwatchAccount(ctx context.Context, account string, force *bool
 	return c.del(ctx, joinPath("/v1/accounts", account), q, nil)
 }
 
+// Claimable balances
+func (c *Client) ListClaimableBalancesPage(ctx context.Context, opts *ListOptions) (Page[ClaimableBalance], error) {
+	path, q := listPath("/v1/claimable-balances", opts)
+	var page Page[ClaimableBalance]
+	err := c.get(ctx, path, q, &page)
+	return page, err
+}
+
+// ListClaimableBalances iterates over claimable balances. Query keys: account,
+// network, status ("waiting", "claimed", "gone") and all ("true" lists assets
+// the account neither expects nor holds).
+func (c *Client) ListClaimableBalances(ctx context.Context, opts *ListOptions) iter.Seq2[ClaimableBalance, error] {
+	return pageIter(ctx, c.ListClaimableBalancesPage, opts)
+}
+
+// Tokens
+func (c *Client) ListTokens(ctx context.Context, opts *ListOptions) (*TokenList, error) {
+	var out TokenList
+	if err := c.get(ctx, "/v1/tokens", opts.query(), &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// RegisterToken registers a token and fixes its decimals. It needs a key with
+// the operator scope: every tenant's amounts use the registration.
+func (c *Client) RegisterToken(ctx context.Context, req RegisterTokenRequest) (*TokenRegistration, error) {
+	var out TokenRegistration
+	if err := c.post(ctx, "/v1/tokens", req, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Wallet limits
+func (c *Client) ListWalletLimits(ctx context.Context, opts *ListOptions) (*WalletLimitList, error) {
+	var out WalletLimitList
+	if err := c.get(ctx, "/v1/limits", opts.query(), &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+func (c *Client) SetWalletLimit(ctx context.Context, req WalletLimitRequest) (*WalletLimit, error) {
+	var out WalletLimit
+	if err := c.put(ctx, "/v1/limits", req, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// CreateWalletLimit is the same upsert as SetWalletLimit, sent as POST.
+func (c *Client) CreateWalletLimit(ctx context.Context, req WalletLimitRequest) (*WalletLimit, error) {
+	var out WalletLimit
+	if err := c.post(ctx, "/v1/limits", req, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+func (c *Client) RemoveWalletLimit(ctx context.Context, account string, asset Asset) error {
+	q := url.Values{}
+	q.Set("account", account)
+	q.Set("asset", string(asset))
+	return c.del(ctx, "/v1/limits", q, nil)
+}
+
 // Allocations
 func (c *Client) ExportAllocationsCsv(ctx context.Context, opts *ListOptions) (string, error) {
 	b, _, err := c.doRaw(ctx, http.MethodGet, "/v1/allocations.csv", opts.query(), nil, "text/csv")
@@ -295,6 +363,13 @@ func (c *Client) ListAuditWrites(ctx context.Context, opts *ListOptions) iter.Se
 }
 
 // Chart
+func (c *Client) GetChart(ctx context.Context) (*TenantChart, error) {
+	var out TenantChart
+	if err := c.get(ctx, "/v1/chart", nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
 func (c *Client) MoveAccount(ctx context.Context, req MoveAccountRequest) (*MoveAccountResult, error) {
 	var out MoveAccountResult
 	if err := c.post(ctx, "/v1/chart/move", req, &out); err != nil {
@@ -625,6 +700,17 @@ func (c *Client) BalanceSheet(ctx context.Context, opts *ListOptions) (*BalanceS
 func (c *Client) ReportChanges(ctx context.Context, opts *ListOptions) (*ReportChangesResult, error) {
 	var out ReportChangesResult
 	if err := c.get(ctx, "/v1/reports/changes", opts.query(), &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// GainsReport is realised gains and open lots for one asset. Query keys: asset
+// (required), account, method ("fifo" or "lifo"), from, to, reportingAsset and
+// entityId.
+func (c *Client) GainsReport(ctx context.Context, opts *ListOptions) (*GainsReport, error) {
+	var out GainsReport
+	if err := c.get(ctx, "/v1/reports/gains", opts.query(), &out); err != nil {
 		return nil, err
 	}
 	return &out, nil

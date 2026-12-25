@@ -141,6 +141,8 @@ export interface NostroClient {
   registerToken(body: RegisterTokenBody): Promise<TokenRegistrationJson>
   listWalletLimits(params?: ListWalletLimitsParams): Promise<{ readonly data: readonly WalletLimitJson[] }>
   setWalletLimit(body: SetWalletLimitBody): Promise<WalletLimitJson>
+  /** Create or update a wallet balance limit; the same upsert as `setWalletLimit`, sent as POST. */
+  createWalletLimit(body: SetWalletLimitBody): Promise<WalletLimitJson>
   removeWalletLimit(params: RemoveWalletLimitParams): Promise<void>
   listMovements(params?: ListMovementsParams): PageIterable<MovementJson>
   /** `{ movement, allocations, exceptions, journal, refunds, decision }`. */
@@ -398,6 +400,10 @@ class Client implements NostroClient {
 
   setWalletLimit(body: SetWalletLimitBody): Promise<WalletLimitJson> {
     return this.request({ method: 'PUT', path: '/v1/limits', body })
+  }
+
+  createWalletLimit(body: SetWalletLimitBody): Promise<WalletLimitJson> {
+    return this.request({ method: 'POST', path: '/v1/limits', body })
   }
 
   removeWalletLimit(params: RemoveWalletLimitParams): Promise<void> {

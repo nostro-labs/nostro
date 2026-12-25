@@ -228,3 +228,55 @@ def test_list_movements_sends_the_memo_filter():
     url = opener.requests[0].full_url
     assert "memo=INV+1042" in url or "memo=INV%201042" in url
     assert "txHash=" + "a" * 64 in url
+
+
+def test_wallet_limit_bounds_are_exact_strings_and_floats_are_refused():
+    limit = {"id": "l1", "account": ACCOUNT, "asset": "native", "minAmount": "10", "maxAmount": "0.0000001"}
+    opener = FakeOpener(FakeResponse(json.dumps(limit).encode()), FakeResponse(json.dumps(limit).encode()))
+    client = Client("http://example.test", API_KEY, opener=opener)
+    assert client.set_wallet_limit(account=ACCOUNT, asset="native", minAmount="10", maxAmount=Decimal("1E-7")) == limit
+    assert client.create_wallet_limit(account=ACCOUNT, asset="native", maxAmount=parse_money("0.0000001", "native"))
+    put, post = opener.requests
+    assert (put.get_method(), put.full_url) == ("PUT", "http://example.test/v1/limits")
+    assert json.loads(put.data) == {"account": ACCOUNT, "asset": "native", "minAmount": "10", "maxAmount": "0.0000001"}
+    assert (post.get_method(), post.full_url) == ("POST", "http://example.test/v1/limits")
+    assert json.loads(post.data) == {"account": ACCOUNT, "asset": "native", "maxAmount": "0.0000001"}
+    with pytest.raises(TypeError):
+        client.set_wallet_limit(account=ACCOUNT, asset="native", minAmount=1.5)
+    assert len(opener.requests) == 2
+
+
+def test_wallet_limit_list_and_remove_routes():
+    opener = FakeOpener(FakeResponse(b'{"data":[{"id":"l1"}]}'), FakeResponse(b"", status=204))
+    client = Client("http://example.test", API_KEY, opener=opener)
+    assert client.list_wallet_limits(account=ACCOUNT) == [{"id": "l1"}]
+    assert client.remove_wallet_limit(account=ACCOUNT, asset="USDC:" + ACCOUNT) is None
+    listed, removed = opener.requests
+    assert listed.full_url == f"http://example.test/v1/limits?account={ACCOUNT}"
+    assert removed.get_method() == "DELETE"
+    assert removed.full_url == f"http://example.test/v1/limits?account={ACCOUNT}&asset=USDC%3A{ACCOUNT}"
+
+
+def test_tokens_routes():
+    token = {"network": "testnet", "asset": "contract:C" + "A" * 55, "decimals": 7}
+    opener = FakeOpener(FakeResponse(json.dumps({"data": [token]}).encode()), FakeResponse(json.dumps(token).encode(), status=201))
+    client = Client("http://example.test", API_KEY, opener=opener)
+    assert client.list_tokens(network="testnet") == [token]
+    assert client.register_token(network="testnet", asset=token["asset"], decimals=7) == token
+    listed, registered = opener.requests
+    assert listed.full_url == "http://example.test/v1/tokens?network=testnet"
+    assert registered.get_method() == "POST"
+    assert json.loads(registered.data) == {"network": "testnet", "asset": token["asset"], "decimals": 7}
+
+
+def test_claimable_balances_page_through_next_and_send_all_as_true():
+    opener = FakeOpener(
+        FakeResponse(json.dumps({"data": [{"seq": 1, "amount": "5"}], "next": 1}).encode()),
+        FakeResponse(json.dumps({"data": [{"seq": 2, "amount": "6"}], "next": None}).encode()),
+    )
+    client = Client("http://example.test", API_KEY, opener=opener)
+    rows = list(client.list_claimable_balances(status="waiting", all=True, limit=1))
+    assert [row["seq"] for row in rows] == [1, 2]
+    first, second = opener.requests
+    assert first.full_url == "http://example.test/v1/claimable-balances?limit=1&status=waiting&all=true"
+    assert second.full_url == "http://example.test/v1/claimable-balances?after=1&limit=1&status=waiting&all=true"

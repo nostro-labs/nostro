@@ -113,6 +113,17 @@ describe('createClient', () => {
     expect((await client.watchAccount({ account: B })).account).toBe(B)
     expect(await client.unwatchAccount(B, { force: true })).toBeUndefined()
 
+    // Wallet limits (issue #181): PUT and POST are the same upsert; bounds stay exact strings.
+    expect(await client.setWalletLimit({ account: A, asset: 'native', minAmount: '10', maxAmount: BIG })).toMatchObject({ minAmount: '10.0000000', maxAmount: BIG })
+    expect(await client.createWalletLimit({ account: A, asset: 'native', maxAmount: '0.0000001' })).toMatchObject({ minAmount: null, maxAmount: '0.0000001' })
+    expect((await client.listWalletLimits({ account: A })).data.map((l) => l.maxAmount)).toEqual(['0.0000001'])
+    expect(await client.removeWalletLimit({ account: A, asset: 'native' })).toBeUndefined()
+    await expect(client.removeWalletLimit({ account: A, asset: 'native' })).rejects.toMatchObject({ status: 404 })
+    expect((await client.listClaimableBalances({ account: A, all: 'true' }).page()).data).toEqual([])
+    expect(Array.isArray((await client.listTokens()).data)).toBe(true)
+    // Registering a token changes every tenant's amounts, so a tenant key without `operator` is refused.
+    await expect(client.registerToken({ network: 'testnet', asset: 'native', decimals: 7 })).rejects.toMatchObject({ status: 403 })
+
     const firstPage = await client.listMovements({ limit: 10 }).page()
     expect(firstPage.data.length).toBe(10)
     expect(firstPage.next).not.toBeNull()

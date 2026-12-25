@@ -587,3 +587,232 @@ type CreateScheduleRequest struct {
 	StartAt          string          `json:"startAt"`
 	EndAt            *string         `json:"endAt,omitempty"`
 }
+
+// ClaimableBalanceMatch is the open expectation a claimable balance's memo matches.
+type ClaimableBalanceMatch struct {
+	ID        string   `json:"id"`
+	Reference string   `json:"reference"`
+	Amount    Quantity `json:"amount"`
+	Asset     Asset    `json:"asset"`
+	Status    string   `json:"status"`
+}
+
+// ClaimableBalance is one row of GET /v1/claimable-balances. Status is
+// "waiting", "claimed" or "gone".
+type ClaimableBalance struct {
+	ID                  string                 `json:"id"`
+	Seq                 int64                  `json:"seq"`
+	Network             string                 `json:"network"`
+	Account             string                 `json:"account"`
+	BalanceID           string                 `json:"balanceId"`
+	Amount              Quantity               `json:"amount"`
+	Asset               Asset                  `json:"asset"`
+	Creator             *string                `json:"creator"`
+	Memo                *Memo                  `json:"memo"`
+	TxHash              *string                `json:"txHash"`
+	Ledger              *int64                 `json:"ledger"`
+	ClaimableFrom       *string                `json:"claimableFrom"`
+	ClaimableUntil      *string                `json:"claimableUntil"`
+	Conditions          json.RawMessage        `json:"conditions"`
+	Status              string                 `json:"status"`
+	CreatedAt           string                 `json:"createdAt"`
+	UpdatedAt           string                 `json:"updatedAt"`
+	MatchingExpectation *ClaimableBalanceMatch `json:"matchingExpectation"`
+}
+type ClaimableBalancePage = Page[ClaimableBalance]
+
+// TokenRegistration fixes the decimals of a token on one network.
+type TokenRegistration struct {
+	Network        string  `json:"network"`
+	Asset          Asset   `json:"asset"`
+	CanonicalAsset *Asset  `json:"canonicalAsset"`
+	ContractID     *string `json:"contractId"`
+	Decimals       int     `json:"decimals"`
+	Symbol         *string `json:"symbol"`
+	Name           *string `json:"name"`
+	CreatedAt      string  `json:"createdAt"`
+	UpdatedAt      string  `json:"updatedAt"`
+}
+type TokenList struct {
+	Data []TokenRegistration `json:"data"`
+}
+type RegisterTokenRequest struct {
+	Network        string  `json:"network"`
+	Asset          Asset   `json:"asset"`
+	Decimals       int     `json:"decimals"`
+	CanonicalAsset *Asset  `json:"canonicalAsset,omitempty"`
+	ContractID     *string `json:"contractId,omitempty"`
+	Symbol         *string `json:"symbol,omitempty"`
+	Name           *string `json:"name,omitempty"`
+}
+
+// WalletLimit is a minimum and/or maximum balance for one wallet and asset.
+type WalletLimit struct {
+	ID        string    `json:"id"`
+	Account   string    `json:"account"`
+	Asset     Asset     `json:"asset"`
+	MinAmount *Quantity `json:"minAmount"`
+	MaxAmount *Quantity `json:"maxAmount"`
+	CreatedAt string    `json:"createdAt"`
+	UpdatedAt string    `json:"updatedAt"`
+}
+type WalletLimitList struct {
+	Data []WalletLimit `json:"data"`
+}
+
+// WalletLimitRequest is the body of SetWalletLimit and CreateWalletLimit. A
+// nil bound is left out, which clears it.
+type WalletLimitRequest struct {
+	Account   string    `json:"account"`
+	Asset     Asset     `json:"asset"`
+	MinAmount *Quantity `json:"minAmount,omitempty"`
+	MaxAmount *Quantity `json:"maxAmount,omitempty"`
+}
+
+// LotSlice is the part of a lot a disposal or transfer used.
+type LotSlice struct {
+	LotMovementID *string  `json:"lotMovementId"`
+	LotOpeningID  *string  `json:"lotOpeningId"`
+	AcquiredAt    string   `json:"acquiredAt"`
+	Amount        Quantity `json:"amount"`
+	Cost          Quantity `json:"cost"`
+	CostKnown     bool     `json:"costKnown"`
+}
+type UnvaluedOpening struct {
+	OpeningID  string   `json:"openingId"`
+	Account    string   `json:"account"`
+	Network    string   `json:"network"`
+	OccurredAt string   `json:"occurredAt"`
+	Amount     Quantity `json:"amount"`
+}
+type OpenLot struct {
+	MovementID      *string  `json:"movementId"`
+	OpeningID       *string  `json:"openingId"`
+	TransferredBy   *string  `json:"transferredBy"`
+	OccurredAt      string   `json:"occurredAt"`
+	Account         string   `json:"account"`
+	EntityID        *string  `json:"entityId"`
+	OriginalAmount  Quantity `json:"originalAmount"`
+	RemainingAmount Quantity `json:"remainingAmount"`
+	OriginalCost    Quantity `json:"originalCost"`
+	RemainingCost   Quantity `json:"remainingCost"`
+	CostKnown       bool     `json:"costKnown"`
+}
+type Disposal struct {
+	MovementID        string     `json:"movementId"`
+	OccurredAt        string     `json:"occurredAt"`
+	Account           string     `json:"account"`
+	EntityID          *string    `json:"entityId"`
+	Amount            Quantity   `json:"amount"`
+	Proceeds          *Quantity  `json:"proceeds"`
+	Cost              Quantity   `json:"cost"`
+	Gain              *Quantity  `json:"gain"`
+	MissingCostAmount Quantity   `json:"missingCostAmount"`
+	LotsUsed          []LotSlice `json:"lotsUsed"`
+}
+type LotTransfer struct {
+	DebitMovementID   string     `json:"debitMovementId"`
+	CreditMovementID  string     `json:"creditMovementId"`
+	OccurredAt        string     `json:"occurredAt"`
+	FromAccount       string     `json:"fromAccount"`
+	ToAccount         string     `json:"toAccount"`
+	Amount            Quantity   `json:"amount"`
+	Cost              Quantity   `json:"cost"`
+	MissingCostAmount Quantity   `json:"missingCostAmount"`
+	LotsMoved         []LotSlice `json:"lotsMoved"`
+}
+
+// GainsReport is GET /v1/reports/gains: realised gains and open lots for one
+// asset. RealizedGain is nil when a disposal had no proceeds or used a lot of
+// unknown cost. Bookkeeping only, not tax advice.
+type GainsReport struct {
+	TenantID          string            `json:"tenantId"`
+	EntityID          *string           `json:"entityId"`
+	Account           *string           `json:"account"`
+	Asset             Asset             `json:"asset"`
+	ReportingAsset    Asset             `json:"reportingAsset"`
+	Method            string            `json:"method"`
+	From              *string           `json:"from"`
+	To                *string           `json:"to"`
+	RealizedGain      *Quantity         `json:"realizedGain"`
+	TotalProceeds     *Quantity         `json:"totalProceeds"`
+	TotalCost         Quantity          `json:"totalCost"`
+	UnvaluedCredits   int               `json:"unvaluedCredits"`
+	UnvaluedCreditIDs []string          `json:"unvaluedCreditIds"`
+	UnvaluedOpenings  []UnvaluedOpening `json:"unvaluedOpenings"`
+	OpenLots          []OpenLot         `json:"openLots"`
+	Disposals         []Disposal        `json:"disposals"`
+	Transfers         []LotTransfer     `json:"transfers"`
+}
+
+// PostingRule is one posting rule of a chart; only AccountCode is required.
+type PostingRule struct {
+	AccountCode          string  `json:"account_code"`
+	Label                *string `json:"label,omitempty"`
+	Role                 *string `json:"role,omitempty"`
+	Asset                *string `json:"asset,omitempty"`
+	Account              *string `json:"account,omitempty"`
+	Counterparty         *string `json:"counterparty,omitempty"`
+	Direction            *string `json:"direction,omitempty"`
+	Kind                 *string `json:"kind,omitempty"`
+	ExpectationRefPrefix *string `json:"expectationRefPrefix,omitempty"`
+	MetadataKey          *string `json:"metadataKey,omitempty"`
+	MetadataValue        *string `json:"metadataValue,omitempty"`
+}
+
+// ChartOfAccounts is a tenant's chart. Cash is the cash account template
+// ({network} and {account} are filled in per wallet); Roles maps every other
+// role (receivable, payable, ...) to its account code.
+type ChartOfAccounts struct {
+	Cash  string            `json:"-"`
+	Roles map[string]string `json:"-"`
+	Rules []PostingRule     `json:"-"`
+}
+
+func (c *ChartOfAccounts) UnmarshalJSON(b []byte) error {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(b, &fields); err != nil {
+		return err
+	}
+	*c = ChartOfAccounts{Roles: map[string]string{}}
+	for k, v := range fields {
+		var err error
+		switch k {
+		case "cash":
+			err = json.Unmarshal(v, &c.Cash)
+		case "rules":
+			err = json.Unmarshal(v, &c.Rules)
+		default:
+			var code string
+			err = json.Unmarshal(v, &code)
+			c.Roles[k] = code
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (c ChartOfAccounts) MarshalJSON() ([]byte, error) {
+	out := make(map[string]any, len(c.Roles)+2)
+	for k, v := range c.Roles {
+		out[k] = v
+	}
+	out["cash"] = c.Cash
+	rules := c.Rules
+	if rules == nil {
+		rules = []PostingRule{}
+	}
+	out["rules"] = rules
+	return json.Marshal(out)
+}
+
+// TenantChart is GET /v1/chart. Version is nil when the tenant has stored no
+// chart and the default applies.
+type TenantChart struct {
+	Version   *int64          `json:"version"`
+	Note      *string         `json:"note"`
+	CreatedAt *string         `json:"createdAt"`
+	Chart     ChartOfAccounts `json:"chart"`
+}
