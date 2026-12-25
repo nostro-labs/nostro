@@ -170,7 +170,6 @@ export class RpcTokenEventsSource {
         lastEventId = event.id
         continue // an unrelated contract event, not an error
       }
-      const decoded = decodeAmount(event.value)
       const topics = rawTopics.map(baseAccount)
       if (!isWatched(topics, request.account)) {
         lastEventId = event.id
@@ -180,6 +179,9 @@ export class RpcTokenEventsSource {
         lastEventId = event.id
         continue
       }
+      // Decoded only once the event is ours: a transfer between two other
+      // accounts must not be able to stop this account's sync.
+      const decoded = decodeAmount(event.value)
 
       const raw: RawContractEvent = {
         id: event.id,

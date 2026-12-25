@@ -225,26 +225,35 @@ export function decodeTopics(topics: readonly string[]): string[] {
 /** Decode an event value into an i128 amount and an optional muxed id. */
 export function decodeAmount(base64: string): { amount: bigint; toMuxedId: bigint | null } {
   const value = decodeScVal(base64)
-  if (value.type === 'number') return { amount: value.value, toMuxedId: null }
+  if (value.type === 'number') return { amount: amountOf(value), toMuxedId: null }
   if (value.type !== 'map') throw new ScValDecodeError('event value is not an i128 or a map')
   let amount: bigint | undefined
   let toMuxedId: bigint | null = null
   for (const entry of value.value) {
     const key = entry.key.type === 'symbol' || entry.key.type === 'string' ? entry.key.value : ''
-    if (key === 'amount') amount = toBigInt(entry.value)
-    else if (key === 'to_muxed_id') toMuxedId = toBigInt(entry.value)
+    if (key === 'amount') amount = amountOf(entry.value)
+    else if (key === 'to_muxed_id') toMuxedId = muxedIdOf(entry.value)
     // Unknown map keys are ignored, as SEP-41 allows implementations to add fields.
   }
   if (amount === undefined) throw new ScValDecodeError('event map is missing the amount field')
   return { amount, toMuxedId }
 }
 
-function toBigInt(value: DecodedScVal): bigint {
-  if (value.type === 'number') return value.value
-  if (value.type === 'bytes') return BigInt(`0x${value.value}`)
-  if (value.type === 'string' || value.type === 'symbol') return BigInt(value.value)
-  if (value.type === 'void') return 0n
-  throw new ScValDecodeError(`cannot read ${value.type} as an integer`)
+function amountOf(value: DecodedScVal): bigint {
+  if (value.type !== 'number') throw new ScValDecodeError(`event amount is a ${value.type}, not an integer`)
+  if (value.value < 0n) throw new ScValDecodeError('event amount is negative')
+  return value.value
+}
+
+/**
+ * CAP-67 carries the destination's memo in to_muxed_id: a u64 for a muxed
+ * account or an id memo, but bytes or a string for hash and text memos.
+ * Only the u64 form is a muxed id; the others are left out rather than
+ * read as a number.
+ */
+function muxedIdOf(value: DecodedScVal): bigint | null {
+  if (value.type !== 'number' || value.value < 0n || value.value > 0xffffffffffffffffn) return null
+  return value.value
 }
 
 /** A trailing SEP-11 asset topic means Horizon already records the movement. */
