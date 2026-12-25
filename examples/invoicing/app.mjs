@@ -26,6 +26,10 @@ import { muxedAddress, verifyWebhook } from '@nostro-labs/nostro'
 const RANK = { open: 0, partially_paid: 1, settled: 2, cancelled: 2 }
 const REFERENCE = /^INV-(\d{1,15})$/
 const AMOUNT = /^\d{1,12}(\.\d{1,7})?$/
+const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]'])
+
+/** Quote one argument for a POSIX shell, so a suggested command runs as written. */
+const shellQuote = (value) => (/^[\w./:=@-]+$/.test(value) ? value : `'${String(value).replaceAll("'", `'\\''`)}'`)
 
 export function openDatabase(filename) {
   const db = new Database(filename)
@@ -132,12 +136,13 @@ export function createApp({ db, nostro, account, webhookSecret, nostroDb = 'data
   async function exceptions() {
     const out = []
     for await (const x of nostro.listExceptions({ status: 'open' })) {
-      const candidate = (x.evidence?.candidates ?? []).find((c) => typeof c?.reference === 'string')?.reference
+      // Only this app's own references go into a command: the payer chose the rest.
+      const candidate = (x.evidence?.candidates ?? []).find((c) => typeof c?.reference === 'string' && REFERENCE.test(c.reference))?.reference
       const invoice = x.expectationId === null ? undefined : q.byExpectation.get(x.expectationId)
       const resolve =
         x.code === 'OVERPAYMENT'
-          ? `npx nostro resolve ${x.id} --ignore --note "kept the extra as customer credit" --db ${nostroDb}`
-          : `npx nostro resolve ${x.id} --apply ${candidate ?? invoice?.reference ?? '<reference>'} --note "confirmed with the payer" --db ${nostroDb}`
+          ? `npx nostro resolve ${x.id} --ignore --note "kept the extra as customer credit" --db ${shellQuote(nostroDb)}`
+          : `npx nostro resolve ${x.id} --apply ${candidate ?? invoice?.reference ?? '<reference>'} --note "confirmed with the payer" --db ${shellQuote(nostroDb)}`
       out.push({ id: x.id, code: x.code, amount: x.amount, invoice: invoice?.reference ?? null, detail: x.detail, resolve })
     }
     return [200, out]
@@ -146,6 +151,15 @@ export function createApp({ db, nostro, account, webhookSecret, nostroDb = 'data
   async function route(req, rawBody) {
     const url = new URL(req.url, 'http://app.local')
     const path = url.pathname
+    // The app has no login of its own and listens on 127.0.0.1 only. Refusing other
+    // Host names stops a web page from reaching it through DNS rebinding, and
+    // requiring a JSON content type stops a page from posting a form to it.
+    // A deployment that others can reach needs real authentication.
+    const host = (req.headers.host ?? '').replace(/:\d+$/, '')
+    if (!LOCAL_HOSTS.has(host)) return [421, { error: 'this app only answers on 127.0.0.1 and localhost' }]
+    if (req.method === 'POST' && path !== '/webhooks/nostro' && !/^application\/json\b/i.test(req.headers['content-type'] ?? '')) {
+      return [415, { error: 'send JSON with content-type: application/json' }]
+    }
     if (req.method === 'POST' && path === '/webhooks/nostro') return handleWebhook(rawBody, req.headers['nostro-signature'])
     if (req.method === 'POST' && path === '/invoices') {
       let body
