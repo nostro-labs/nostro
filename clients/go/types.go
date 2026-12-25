@@ -87,14 +87,14 @@ type Exception struct {
 }
 
 type JournalLine struct {
-	Account       string    `json:"account"`
-	EntityID      *string   `json:"entityId"`
-	Role          string    `json:"role"`
-	Side          string    `json:"side"`
-	Amount        Quantity  `json:"amount"`
-	Asset         Asset     `json:"asset"`
-	ExpectationID *string   `json:"expectationId"`
-	ExceptionID   *string   `json:"exceptionId"`
+	Account       string   `json:"account"`
+	EntityID      *string  `json:"entityId"`
+	Role          string   `json:"role"`
+	Side          string   `json:"side"`
+	Amount        Quantity `json:"amount"`
+	Asset         Asset    `json:"asset"`
+	ExpectationID *string  `json:"expectationId"`
+	ExceptionID   *string  `json:"exceptionId"`
 }
 
 type JournalEntry struct {
@@ -187,9 +187,13 @@ type WatchedAccount struct {
 	Network   string `json:"network,omitempty"`
 	CreatedAt string `json:"createdAt,omitempty"`
 }
-type WatchedAccountList struct { Data []WatchedAccount `json:"data"` }
+type WatchedAccountList struct {
+	Data []WatchedAccount `json:"data"`
+}
 
-type AccountBody struct { Account string `json:"account"` }
+type AccountBody struct {
+	Account string `json:"account"`
+}
 
 type ReversedAllocation struct {
 	Allocation Allocation `json:"allocation"`
@@ -208,7 +212,10 @@ type ApiWriteAudit struct {
 	At          string          `json:"at"`
 	Request     json.RawMessage `json:"request,omitempty"`
 }
-type ApiWriteAuditList struct { Data []ApiWriteAudit `json:"data"`; Next *int64 `json:"next"` }
+type ApiWriteAuditList struct {
+	Data []ApiWriteAudit `json:"data"`
+	Next *int64          `json:"next"`
+}
 
 type MoveAccountRequest struct {
 	From        string  `json:"from"`
@@ -216,7 +223,9 @@ type MoveAccountRequest struct {
 	Note        *string `json:"note,omitempty"`
 	EffectiveAt *string `json:"effectiveAt,omitempty"`
 }
-type MoveAccountResult struct { Journal []JournalEntry `json:"journal"` }
+type MoveAccountResult struct {
+	Journal []JournalEntry `json:"journal"`
+}
 
 type ReplayReport struct {
 	MovementsConsidered int             `json:"movementsConsidered"`
@@ -230,8 +239,13 @@ type Entity struct {
 	Name      string `json:"name"`
 	CreatedAt string `json:"createdAt,omitempty"`
 }
-type EntityList struct { Data []Entity `json:"data"` }
-type CreateEntityRequest struct { ID string `json:"id"`; Name string `json:"name"` }
+type EntityList struct {
+	Data []Entity `json:"data"`
+}
+type CreateEntityRequest struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
 type AccountEntity struct {
 	ID        string `json:"id"`
 	EntityID  string `json:"entityId"`
@@ -239,8 +253,13 @@ type AccountEntity struct {
 	Account   string `json:"account"`
 	CreatedAt string `json:"createdAt,omitempty"`
 }
-type AccountEntityList struct { Data []AccountEntity `json:"data"` }
-type AssignEntityAccountRequest struct { Account string `json:"account"`; Network *string `json:"network,omitempty"` }
+type AccountEntityList struct {
+	Data []AccountEntity `json:"data"`
+}
+type AssignEntityAccountRequest struct {
+	Account string  `json:"account"`
+	Network *string `json:"network,omitempty"`
+}
 
 type ExceptionPage = Page[Exception]
 type ExpectationPage = Page[Expectation]
@@ -285,7 +304,9 @@ type AmendExpectationRequest struct {
 	ExpiresAt any               `json:"expiresAt,omitempty"` // string, null, or absent
 	Metadata  map[string]string `json:"metadata,omitempty"`
 }
-type CancelExpectationRequest struct { Reason string `json:"reason"` }
+type CancelExpectationRequest struct {
+	Reason string `json:"reason"`
+}
 
 type PaymentRequest struct {
 	ExpectationID string          `json:"expectationId"`
@@ -301,15 +322,17 @@ type PaymentRequest struct {
 	Raw           json.RawMessage `json:"-"`
 }
 
-type Health struct { OK bool `json:"ok"` }
+type Health struct {
+	OK bool `json:"ok"`
+}
 
 type PostJournalEntryRequest struct {
-	Description string                 `json:"description"`
-	Reason      string                 `json:"reason"`
-	Lines       []JournalLineRequest   `json:"lines"`
-	EffectiveAt *string                `json:"effectiveAt,omitempty"`
-	PostedBy    *string                `json:"postedBy,omitempty"`
-	Note        *string                `json:"note,omitempty"`
+	Description string               `json:"description"`
+	Reason      string               `json:"reason"`
+	Lines       []JournalLineRequest `json:"lines"`
+	EffectiveAt *string              `json:"effectiveAt,omitempty"`
+	PostedBy    *string              `json:"postedBy,omitempty"`
+	Note        *string              `json:"note,omitempty"`
 }
 type JournalLineRequest struct {
 	Account       string   `json:"account"`
@@ -329,11 +352,11 @@ type ReverseJournalEntryRequest struct {
 }
 
 type ExplainDecision struct {
-	Movement  Movement        `json:"movement"`
-	Recorded  json.RawMessage `json:"recorded"`
-	Current   json.RawMessage `json:"current"`
-	Changed   bool            `json:"changed"`
-	Raw       json.RawMessage `json:"-"`
+	Movement Movement        `json:"movement"`
+	Recorded json.RawMessage `json:"recorded"`
+	Current  json.RawMessage `json:"current"`
+	Changed  bool            `json:"changed"`
+	Raw      json.RawMessage `json:"-"`
 }
 
 type SourceRecord struct {
@@ -345,7 +368,9 @@ type SourceRecord struct {
 	Amount     Quantity        `json:"amount"`
 	Raw        json.RawMessage `json:"raw,omitempty"`
 }
-type SourceRecords struct { Data []SourceRecord `json:"data"` }
+type SourceRecords struct {
+	Data []SourceRecord `json:"data"`
+}
 
 type AccountOpening struct {
 	ID        string  `json:"id"`
@@ -354,7 +379,9 @@ type AccountOpening struct {
 	OpenedAt  *string `json:"openedAt"`
 	CreatedAt string  `json:"createdAt,omitempty"`
 }
-type AccountOpeningList struct { Data []AccountOpening `json:"data"` }
+type AccountOpeningList struct {
+	Data []AccountOpening `json:"data"`
+}
 
 type ApiKeySummary struct {
 	ID        string   `json:"id"`
@@ -364,8 +391,14 @@ type ApiKeySummary struct {
 	CreatedAt string   `json:"createdAt"`
 	RevokedAt *string  `json:"revokedAt,omitempty"`
 }
-type ApiKeyList struct { Data []ApiKeySummary `json:"data"` }
-type CreateOperatorKeyRequest struct { Tenant string `json:"tenant"`; Label string `json:"label"`; Scopes []string `json:"scopes"` }
+type ApiKeyList struct {
+	Data []ApiKeySummary `json:"data"`
+}
+type CreateOperatorKeyRequest struct {
+	Tenant string   `json:"tenant"`
+	Label  string   `json:"label"`
+	Scopes []string `json:"scopes"`
+}
 type ApiKeyCreated struct {
 	Key       string   `json:"key"`
 	ID        string   `json:"id"`
@@ -385,45 +418,134 @@ type JournalPeriodAction struct {
 	AcceptOpen *string `json:"acceptOpen,omitempty"`
 }
 type PeriodCheckReport struct {
-	Through  string          `json:"through"`
-	Blocked  bool            `json:"blocked"`
-	Open     json.RawMessage `json:"open,omitempty"`
-	Raw      json.RawMessage `json:"-"`
+	Through string          `json:"through"`
+	Blocked bool            `json:"blocked"`
+	Open    json.RawMessage `json:"open,omitempty"`
+	Raw     json.RawMessage `json:"-"`
 }
-type ClosePeriodRequest struct { Through string `json:"through"`; Note *string `json:"note,omitempty"`; AcceptOpen *string `json:"acceptOpen,omitempty"` }
+type ClosePeriodRequest struct {
+	Through    string  `json:"through"`
+	Note       *string `json:"note,omitempty"`
+	AcceptOpen *string `json:"acceptOpen,omitempty"`
+}
 type ClosePeriodResponse struct {
 	Period json.RawMessage `json:"period,omitempty"`
 	Report json.RawMessage `json:"report,omitempty"`
 	Closed bool            `json:"closed,omitempty"`
 }
-type ReopenPeriodRequest struct { Reason string `json:"reason"` }
-type ReopenPeriodResponse struct { Reopened bool `json:"reopened"`; Period json.RawMessage `json:"period,omitempty"` }
+type ReopenPeriodRequest struct {
+	Reason string `json:"reason"`
+}
+type ReopenPeriodResponse struct {
+	Reopened bool            `json:"reopened"`
+	Period   json.RawMessage `json:"period,omitempty"`
+}
 
-type AgingReport struct { Raw json.RawMessage `json:"-"` }
+type AgingReport struct {
+	Raw json.RawMessage `json:"-"`
+}
+
 func (r *AgingReport) UnmarshalJSON(b []byte) error { r.Raw = append(r.Raw[:0], b...); return nil }
 func (r AgingReport) MarshalJSON() ([]byte, error) {
-	if len(r.Raw) == 0 { return []byte("null"), nil }; return r.Raw, nil
+	if len(r.Raw) == 0 {
+		return []byte("null"), nil
+	}
+	return r.Raw, nil
 }
-type BalanceSheetReport struct { Raw json.RawMessage `json:"-"` }
-func (r *BalanceSheetReport) UnmarshalJSON(b []byte) error { r.Raw = append(r.Raw[:0], b...); return nil }
-func (r BalanceSheetReport) MarshalJSON() ([]byte, error) { if len(r.Raw)==0 {return []byte("null"),nil}; return r.Raw,nil }
-type ReportChangesResult struct { Raw json.RawMessage `json:"-"` }
-func (r *ReportChangesResult) UnmarshalJSON(b []byte) error { r.Raw = append(r.Raw[:0], b...); return nil }
-func (r ReportChangesResult) MarshalJSON() ([]byte, error) { if len(r.Raw)==0 {return []byte("null"),nil}; return r.Raw,nil }
-type IncomeStatementReport struct { Raw json.RawMessage `json:"-"` }
-func (r *IncomeStatementReport) UnmarshalJSON(b []byte) error { r.Raw = append(r.Raw[:0], b...); return nil }
-func (r IncomeStatementReport) MarshalJSON() ([]byte, error) { if len(r.Raw)==0 {return []byte("null"),nil}; return r.Raw,nil }
-type IntercompanyReport struct { Raw json.RawMessage `json:"-"` }
-func (r *IntercompanyReport) UnmarshalJSON(b []byte) error { r.Raw = append(r.Raw[:0], b...); return nil }
-func (r IntercompanyReport) MarshalJSON() ([]byte, error) { if len(r.Raw)==0 {return []byte("null"),nil}; return r.Raw,nil }
-type AccountLedgerReport struct { Raw json.RawMessage `json:"-"` }
-func (r *AccountLedgerReport) UnmarshalJSON(b []byte) error { r.Raw = append(r.Raw[:0], b...); return nil }
-func (r AccountLedgerReport) MarshalJSON() ([]byte, error) { if len(r.Raw)==0 {return []byte("null"),nil}; return r.Raw,nil }
-type TrialBalanceReport struct { Raw json.RawMessage `json:"-"` }
-func (r *TrialBalanceReport) UnmarshalJSON(b []byte) error { r.Raw = append(r.Raw[:0], b...); return nil }
-func (r TrialBalanceReport) MarshalJSON() ([]byte, error) { if len(r.Raw)==0 {return []byte("null"),nil}; return r.Raw,nil }
 
-type TriggerRoundRequest struct { Account *string `json:"account,omitempty"` }
+type BalanceSheetReport struct {
+	Raw json.RawMessage `json:"-"`
+}
+
+func (r *BalanceSheetReport) UnmarshalJSON(b []byte) error {
+	r.Raw = append(r.Raw[:0], b...)
+	return nil
+}
+func (r BalanceSheetReport) MarshalJSON() ([]byte, error) {
+	if len(r.Raw) == 0 {
+		return []byte("null"), nil
+	}
+	return r.Raw, nil
+}
+
+type ReportChangesResult struct {
+	Raw json.RawMessage `json:"-"`
+}
+
+func (r *ReportChangesResult) UnmarshalJSON(b []byte) error {
+	r.Raw = append(r.Raw[:0], b...)
+	return nil
+}
+func (r ReportChangesResult) MarshalJSON() ([]byte, error) {
+	if len(r.Raw) == 0 {
+		return []byte("null"), nil
+	}
+	return r.Raw, nil
+}
+
+type IncomeStatementReport struct {
+	Raw json.RawMessage `json:"-"`
+}
+
+func (r *IncomeStatementReport) UnmarshalJSON(b []byte) error {
+	r.Raw = append(r.Raw[:0], b...)
+	return nil
+}
+func (r IncomeStatementReport) MarshalJSON() ([]byte, error) {
+	if len(r.Raw) == 0 {
+		return []byte("null"), nil
+	}
+	return r.Raw, nil
+}
+
+type IntercompanyReport struct {
+	Raw json.RawMessage `json:"-"`
+}
+
+func (r *IntercompanyReport) UnmarshalJSON(b []byte) error {
+	r.Raw = append(r.Raw[:0], b...)
+	return nil
+}
+func (r IntercompanyReport) MarshalJSON() ([]byte, error) {
+	if len(r.Raw) == 0 {
+		return []byte("null"), nil
+	}
+	return r.Raw, nil
+}
+
+type AccountLedgerReport struct {
+	Raw json.RawMessage `json:"-"`
+}
+
+func (r *AccountLedgerReport) UnmarshalJSON(b []byte) error {
+	r.Raw = append(r.Raw[:0], b...)
+	return nil
+}
+func (r AccountLedgerReport) MarshalJSON() ([]byte, error) {
+	if len(r.Raw) == 0 {
+		return []byte("null"), nil
+	}
+	return r.Raw, nil
+}
+
+type TrialBalanceReport struct {
+	Raw json.RawMessage `json:"-"`
+}
+
+func (r *TrialBalanceReport) UnmarshalJSON(b []byte) error {
+	r.Raw = append(r.Raw[:0], b...)
+	return nil
+}
+func (r TrialBalanceReport) MarshalJSON() ([]byte, error) {
+	if len(r.Raw) == 0 {
+		return []byte("null"), nil
+	}
+	return r.Raw, nil
+}
+
+type TriggerRoundRequest struct {
+	Account *string `json:"account,omitempty"`
+}
 type Round struct {
 	ID        string          `json:"id"`
 	Status    string          `json:"status"`
@@ -449,7 +571,10 @@ type Schedule struct {
 	Active           bool            `json:"active"`
 	CreatedAt        string          `json:"createdAt,omitempty"`
 }
-type SchedulePage struct { Data []Schedule `json:"data"`; Next *int64 `json:"next"` }
+type SchedulePage struct {
+	Data []Schedule `json:"data"`
+	Next *int64     `json:"next"`
+}
 type CreateScheduleRequest struct {
 	ReferencePattern string          `json:"referencePattern"`
 	Account          string          `json:"account"`

@@ -4,7 +4,7 @@ import "context"
 
 // Page is a paginated response. Next is the cursor to pass as `after`; nil on last page.
 type Page[T any] struct {
-	Data []T   `json:"data"`
+	Data []T    `json:"data"`
 	Next *int64 `json:"next"`
 }
 

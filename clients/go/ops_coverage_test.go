@@ -43,7 +43,9 @@ func TestCoversAllOpenAPIOperationIDs(t *testing.T) {
 }
 
 func exportName(id string) string {
-	if id == "" { return "" }
+	if id == "" {
+		return ""
+	}
 	r := []rune(id)
 	r[0] = []rune(strings.ToUpper(string(r[0])))[0]
 	return string(r)

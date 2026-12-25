@@ -121,7 +121,6 @@ func TestClientPaging(t *testing.T) {
 	}
 }
 
-
 func TestListEventsIterator(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -135,7 +134,9 @@ func TestListEventsIterator(t *testing.T) {
 	c := NewClient(srv.URL, "key")
 	var ids []string
 	for ev, err := range c.ListEvents(context.Background(), nil) {
-		if err != nil { t.Fatalf("iter: %v", err) }
+		if err != nil {
+			t.Fatalf("iter: %v", err)
+		}
 		ids = append(ids, ev.ID)
 	}
 	if len(ids) != 2 || ids[0] != "e1" || ids[1] != "e2" {
@@ -165,19 +166,32 @@ func TestClientProblemCode(t *testing.T) {
 	}
 }
 
-
 func TestMoneyAddAndCmpAssetMismatch(t *testing.T) {
 	a, err := ParseMoney("1.00", "USDC:GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN")
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	b, err := ParseMoney("2.00", "USDC:GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN")
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	sum, err := a.Add(b)
-	if err != nil { t.Fatal(err) }
-	if sum.Amount != Quantity("3.00") { t.Fatalf("sum=%s", sum.Amount) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sum.Amount != Quantity("3.00") {
+		t.Fatalf("sum=%s", sum.Amount)
+	}
 	other, err := ParseMoney("1.00", "USDC:GBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB")
-	if err != nil { t.Fatal(err) }
-	if _, err := a.Add(other); err == nil { t.Fatal("expected asset mismatch") }
-	if _, err := a.Cmp(other); err == nil { t.Fatal("expected asset mismatch") }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Add(other); err == nil {
+		t.Fatal("expected asset mismatch")
+	}
+	if _, err := a.Cmp(other); err == nil {
+		t.Fatal("expected asset mismatch")
+	}
 }
 
 func TestSignatureVectors(t *testing.T) {
