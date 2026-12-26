@@ -96,6 +96,11 @@ export const TENANT_TABLES = [
   'webhook_parked_events',
   'idempotency_keys',
   'tenant_charts',
+  'decisions',
+  'schedules',
+  'api_writes',
+  'claimable_balances',
+  'movement_confirmations',
 ] as const
 
 export const RLS_TENANT_SETTING = 'nostro.tenant'
@@ -1372,6 +1377,19 @@ export const MIGRATIONS: readonly ((s: string) => string)[] = [
       END LOOP;
     END $do$;
     ALTER TABLE ${s}.events ADD CONSTRAINT events_type_check CHECK (type IN (${list(CORE_EVENT_TYPES)}));
+  `,
+  // Row-level security for the tenant tables that were created without it.
+  // tenant_removals keeps only the owner policy: it outlives the tenant it
+  // names, so no tenant's session may read it; removeTenant writes it as the
+  // owner.
+  (s) => `
+    ${rlsPolicySql(s, RLS_TENANT_SETTING, ['decisions', 'schedules', 'api_writes', 'claimable_balances', 'movement_confirmations'])}
+    ALTER TABLE ${s}.tenant_removals ENABLE ROW LEVEL SECURITY;
+    ALTER TABLE ${s}.tenant_removals FORCE ROW LEVEL SECURITY;
+    DROP POLICY IF EXISTS tenant_removals_owner ON ${s}.tenant_removals;
+    CREATE POLICY tenant_removals_owner ON ${s}.tenant_removals FOR ALL
+      USING (pg_has_role(current_user, (SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid = '${s}.tenant_removals'::regclass), 'USAGE'))
+      WITH CHECK (pg_has_role(current_user, (SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid = '${s}.tenant_removals'::regclass), 'USAGE'));
   `,
 ]
 

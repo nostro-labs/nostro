@@ -48,6 +48,9 @@ global and unforced. Two policies govern each tenant table: one requires
 migration policy permits access only while `nostro.migrate_bypass = 'on'`. A third policy keeps
 owner access working, since `FORCE` also applies to the owner; never grant the app role membership
 in the owner role. `migrate()` sets the bypass GUC inside its own transaction; nothing else does.
+`tenant_removals`, the record of removed tenants, has RLS forced with the owner policy alone: it
+outlives the tenant it names, so the app role reads and writes none of it, and `removeTenant` runs
+as the pool's login role.
 
 ```ts
 import { PostgresStore } from '@nostro-labs/store-postgres'

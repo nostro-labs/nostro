@@ -946,10 +946,15 @@ if (pool === undefined) {
           sync_state: 'sync_state',
           decisions: 'decision',
           tenant_charts: 'tenant_chart',
+          schedules: 'schedule',
+          // An audit trail of API calls, kept by the server that served them.
+          api_writes: 'omitted',
           // Not carried by dumps yet: a load does not restore these.
           discovery_rules: 'not yet dumped',
           ignored_discovered_accounts: 'not yet dumped',
           wallet_limits: 'not yet dumped',
+          claimable_balances: 'not yet dumped',
+          movement_confirmations: 'not yet dumped',
         }
         const covered = new Set<string>(DUMP_RECORD_TYPES)
         covered.add('omitted')
@@ -994,6 +999,30 @@ if (pool === undefined) {
       const store = new PostgresStore({ connectionString: url!, schema: 'unused' })
       await store.close()
       await expect(store.getCursor({ tenantId: 't', network: 'n', source: 's', account: 'a' })).rejects.toThrow()
+    })
+
+    it('forces row-level security on every table that holds tenant rows', async () => {
+      const schema = `nostro_test_${randomUUID().replaceAll('-', '').slice(0, 16)}`
+      const store = await freshStore({ schema })
+      try {
+        const { rows } = await pool!.query<{ table_name: string; relrowsecurity: boolean; relforcerowsecurity: boolean }>(
+          `SELECT c.relname AS table_name, c.relrowsecurity, c.relforcerowsecurity
+             FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+            WHERE n.nspname = $1 AND c.relkind = 'r'
+              AND EXISTS (SELECT 1 FROM information_schema.columns col
+                           WHERE col.table_schema = n.nspname AND col.table_name = c.relname
+                             AND col.column_name IN ('tenant_id', 'removed_tenant_id'))
+            ORDER BY c.relname`,
+          [schema],
+        )
+        // No table with tenant rows is left out; tables without them (migrations, networks,
+        // token_registrations) are shared by every tenant.
+        const unprotected = rows.filter((r) => !r.relrowsecurity || !r.relforcerowsecurity).map((r) => r.table_name)
+        expect(unprotected).toEqual([])
+        expect(rows.map((r) => r.table_name).sort()).toEqual([...TENANT_TABLES, 'tenant_removals'].sort())
+      } finally {
+        await store.close()
+      }
     })
 
     it('removes exactly the tables with a tenant_id column during tenant removal', async () => {
