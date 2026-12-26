@@ -215,7 +215,15 @@ export async function snapshot(store: Store, tenantId: string) {
     movements: movements.map((m) => [m.externalId, m.disposition, m.ignoredReason, amount(m.amount), m.memo === null ? null : String(m.memo.value)]),
     expectations: expectations.map((e) => [e.reference, e.status, amount(e.amount)]),
     allocations,
-    exceptions: exceptions.map((x) => [x.code, x.status, amount(x.amount), external.get(x.movementId!), x.detail, x.resolutionNote]),
+    // A detail may quote an expectation's generated id; name it by reference instead.
+    exceptions: exceptions.map((x) => [
+      x.code,
+      x.status,
+      amount(x.amount),
+      external.get(x.movementId!),
+      [...reference].reduce((detail, [id, ref]) => detail.replaceAll(id, ref), x.detail),
+      x.resolutionNote,
+    ]),
     journal: (await store.listJournalEntries({ tenantId })).map((j) => [
       external.get(j.movementId!),
       j.postingNo,

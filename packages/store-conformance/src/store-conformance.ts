@@ -3141,9 +3141,10 @@ export function describeStoreConformance(
       it('supports discovery rules, discovered watch source, and ignored removals (#183)', async () => {
         await store.transaction(async (tx) => {
           await tx.addDiscoveryRule({ tenantId: T, sponsor: PAYER, maxAccounts: 500 })
-          await tx.addDiscoveryRule({ tenantId: T2, sponsor: PAYER, maxAccounts: 250 })
           await tx.addWatchedAccount({ tenantId: T, account: ACCOUNT, source: 'discovered', addedAt: new Date('2026-10-01T00:00:00Z') })
         })
+        // Its own transaction: a store with row-level security binds a transaction to one tenant.
+        await store.transaction((tx) => tx.addDiscoveryRule({ tenantId: T2, sponsor: PAYER, maxAccounts: 250 }))
         expect(await store.listDiscoveryRules(T)).toHaveLength(1)
         expect(await store.listDiscoveryRules(T2)).toHaveLength(1)
         expect((await store.listWatchedAccounts(T))[0]!.source).toBe('discovered')
