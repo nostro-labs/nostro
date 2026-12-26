@@ -3063,6 +3063,23 @@ class MysqlTx extends MysqlReader implements StoreTx {
   }
 }
 
+/** How many comma-separated clauses a statement has outside parentheses. */
+function topLevelClauses(sql: string): number {
+  let depth = 0
+  let clauses = 1
+  for (const ch of sql) {
+    if (ch === '(') depth++
+    else if (ch === ')') depth--
+    else if (ch === ',' && depth === 0) clauses++
+  }
+  return clauses
+}
+
+/** Whether a statement has more than one ALTER TABLE clause. */
+function hasTopLevelComma(sql: string): boolean {
+  return topLevelClauses(sql) > 1
+}
+
 export class MysqlStore extends MysqlReader implements MigratableStore, LoadableStore, TenantAdminStore {
   private readonly pool: Pool
   private readonly ownsPool: boolean
@@ -3183,41 +3200,45 @@ export class MysqlStore extends MysqlReader implements MigratableStore, Loadable
   }
 
   /**
-   * Probe trigger creation privileges before any DDL.
+   * Probe trigger creation before any schema DDL, on a scratch table that is
+   * dropped again. MySQL refuses triggers on temporary tables, so the scratch
+   * table is a real one.
    *
-   * On MySQL 8.0 with the binary log enabled, a user without SUPER or
-   * TRIGGER + log_bin_trust_function_creators = 1 gets ER_BINLOG_CREATE_ROUTINE_NEED_SUPER
-   * (errno 1419) when creating a trigger. We detect this early with a scratch table so
-   * the database is left untouched on failure.
+   * Two refusals get a clear message: no TRIGGER privilege (errno 1142), and
+   * ER_BINLOG_CREATE_ROUTINE_NEED_SUPER (errno 1419), which MySQL raises only
+   * when the binary log is on and the user lacks SUPER.
    */
   private async probeTriggerPrivilege(conn: PoolConnection): Promise<void> {
     const scratchSuffix = randomUUID().replaceAll('-', '').slice(0, 12)
-    const scratchTable = `__nostro_probe_${scratchSuffix}`
-    const scratchTrigger = `__nostro_probe_trig_${scratchSuffix}`
-    const sq = `\`${scratchTable}\``
-    const tq = `\`${scratchTrigger}\``
+    const sq = `\`__nostro_probe_${scratchSuffix}\``
+    const tq = `\`__nostro_probe_trig_${scratchSuffix}\``
     try {
-      await conn.query(`CREATE TEMPORARY TABLE ${this.s}.${sq} (id INT NOT NULL PRIMARY KEY)`)
-      try {
-        await conn.query(`CREATE TRIGGER ${this.s}.${tq} BEFORE INSERT ON ${this.s}.${sq}
-           FOR EACH ROW BEGIN END`)
-        await conn.query(`DROP TRIGGER IF EXISTS ${this.s}.${tq}`)
-      } catch (err: unknown) {
-        const errno = (err as { errno?: number }).errno
-        if (errno === 1419) {
-          throw new Error(
-            'MySQL cannot create triggers for this user. ' +
-            'Either grant the SUPER privilege, or set log_bin_trust_function_creators = 1 ' +
-            'and grant TRIGGER on the nostro database. ' +
-            'Example: GRANT TRIGGER ON `nostro`.* TO `nostro_user`@`%`; ' +
-            'SET GLOBAL log_bin_trust_function_creators = 1; ' +
-            'See https://dev.mysql.com/doc/refman/8.0/en/stored-programs-logging.html',
-          )
-        }
-        throw err
+      await conn.query(`CREATE TABLE ${this.s}.${sq} (id INT NOT NULL PRIMARY KEY)${ENGINE}`)
+      await conn.query(`CREATE TRIGGER ${this.s}.${tq} BEFORE INSERT ON ${this.s}.${sq}
+         FOR EACH ROW BEGIN END`)
+    } catch (err: unknown) {
+      const errno = (err as { errno?: number }).errno
+      if (errno === 1142) {
+        throw new Error(
+          `MySQL refused to create a trigger: this user lacks the TRIGGER privilege on ${this.s}. ` +
+          `Grant it, for example: GRANT TRIGGER ON ${this.s}.* TO 'nostro_user'@'%'; ` +
+          'Nothing was migrated.',
+          { cause: err },
+        )
       }
+      if (errno === 1419) {
+        throw new Error(
+          'MySQL refused to create a trigger: binary logging is enabled and this user lacks the SUPER privilege. ' +
+          'Run migrate() as a user with SUPER, or have an administrator set the global ' +
+          'log_bin_trust_function_creators = 1, which lets users without SUPER create triggers and stored functions ' +
+          'while the binary log is on. ' +
+          'See https://dev.mysql.com/doc/refman/8.0/en/stored-programs-logging.html. Nothing was migrated.',
+          { cause: err },
+        )
+      }
+      throw err
     } finally {
-      await conn.query(`DROP TEMPORARY TABLE IF EXISTS ${this.s}.${sq}`).catch(() => undefined)
+      await conn.query(`DROP TABLE IF EXISTS ${this.s}.${sq}`).catch(() => undefined)
     }
   }
 
@@ -3277,6 +3298,15 @@ export class MysqlStore extends MysqlReader implements MigratableStore, Loadable
 
   private async dropTrigger(conn: PoolConnection, triggerName: string): Promise<void> {
     await conn.query(`DROP TRIGGER IF EXISTS ${this.s}.${triggerName}`)
+  }
+
+  private async constraintsExist(conn: PoolConnection, table: string, names: readonly string[]): Promise<boolean> {
+    const [rows] = await conn.query<RowDataPacket[]>(
+      `SELECT COUNT(*) AS n FROM information_schema.TABLE_CONSTRAINTS
+        WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND CONSTRAINT_NAME IN (?)`,
+      [this.database, table, names],
+    )
+    return Number(rows[0]?.n ?? 0) === names.length
   }
 
   private async addConstraint(conn: PoolConnection, table: string, constraintName: string, definition: string): Promise<void> {
@@ -3368,10 +3398,24 @@ export class MysqlStore extends MysqlReader implements MigratableStore, Loadable
       // ALTER TABLE … ADD CONSTRAINT <name> UNIQUE / FOREIGN KEY …
       if (upper.startsWith('ALTER TABLE') && /ADD\s+CONSTRAINT\s+/i.test(trimmed) && /UNIQUE|FOREIGN\s+KEY/i.test(trimmed) && !/DROP\s+/i.test(trimmed)) {
         const m = /^ALTER\s+TABLE\s+\S+\.(\S+)\s+ADD\s+CONSTRAINT\s+(\S+)\s+/i.exec(trimmed)
-        if (m && !trimmed.includes(',')) {
+        if (m && !hasTopLevelComma(trimmed)) {
           await this.addConstraint(conn, m[1]!, m[2]!, trimmed)
           continue
         }
+        // Several ADD CONSTRAINT clauses in one ALTER: MySQL applies them together or not at all.
+        const names = [...trimmed.matchAll(/ADD\s+CONSTRAINT\s+(\S+)\s+/gi)].map((c) => c[1]!)
+        if (m && names.length === topLevelClauses(trimmed)) {
+          if (!(await this.constraintsExist(conn, m[1]!, names))) await conn.query(trimmed)
+          continue
+        }
+      }
+
+      // A few old migrations say CREATE TABLE without IF NOT EXISTS. Their text is fixed by its
+      // checksum, so a resumed migration adds the guard here; MySQL DDL is atomic, so an existing
+      // table is a complete one.
+      if (/^CREATE\s+TABLE\s+(?!IF\s+NOT\s+EXISTS\s)/i.test(trimmed)) {
+        await conn.query(trimmed.replace(/^CREATE\s+TABLE\s+/i, 'CREATE TABLE IF NOT EXISTS '))
+        continue
       }
 
       // Everything else: run as-is (CREATE TABLE IF NOT EXISTS, INSERT, UPDATE, etc.)
@@ -3491,7 +3535,7 @@ export class MysqlStore extends MysqlReader implements MigratableStore, Loadable
 
   async checkSchema(): Promise<SchemaCheckResult> {
     const conn = await this.pool.getConnection()
-    const tempDb = `__nostro_check_${randomUUID().replaceAll('-', '').slice(0, 12)}`
+    const tempDb = `nostro_check_${randomUUID().replaceAll('-', '').slice(0, 12)}`
     const tempQuoted = quoteSchema(tempDb)
     try {
       const actual = await introspectMysqlSchema(conn, this.database, MIGRATIONS.length)

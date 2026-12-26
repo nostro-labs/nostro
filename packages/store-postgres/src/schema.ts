@@ -1201,6 +1201,178 @@ export const MIGRATIONS: readonly ((s: string) => string)[] = [
       ADD COLUMN IF NOT EXISTS counter_decimals integer,
       ADD COLUMN IF NOT EXISTS counter_amount numeric(40,0);
   `,
+  // #181, #183, #184, #185: path-payment counter amounts, indexed expectation
+  // memos, sponsor discovery rules & ignored list, wallet limits & WALLET_PROBLEM.
+  // Merged without its migration at first; the migration above added only the
+  // counter columns, so their checks and index are added here.
+  (s) => `
+    ALTER TABLE ${s}.movements ADD COLUMN IF NOT EXISTS counter_asset text;
+    ALTER TABLE ${s}.movements ADD COLUMN IF NOT EXISTS counter_decimals integer;
+    ALTER TABLE ${s}.movements ADD COLUMN IF NOT EXISTS counter_amount numeric(40, 0);
+    ALTER TABLE ${s}.movements DROP CONSTRAINT IF EXISTS movements_counter_decimals_check;
+    ALTER TABLE ${s}.movements ADD CONSTRAINT movements_counter_decimals_check
+      CHECK (counter_decimals IS NULL OR counter_decimals BETWEEN 0 AND 38);
+    ALTER TABLE ${s}.movements DROP CONSTRAINT IF EXISTS movements_counter_amount_check;
+    ALTER TABLE ${s}.movements ADD CONSTRAINT movements_counter_amount_check
+      CHECK (counter_amount IS NULL OR counter_amount > 0);
+    ALTER TABLE ${s}.movements DROP CONSTRAINT IF EXISTS movements_counter_triplet_check;
+    ALTER TABLE ${s}.movements ADD CONSTRAINT movements_counter_triplet_check
+      CHECK ((counter_asset IS NULL) = (counter_decimals IS NULL) AND (counter_decimals IS NULL) = (counter_amount IS NULL));
+    CREATE INDEX IF NOT EXISTS movements_counter_asset ON ${s}.movements (tenant_id, counter_asset, seq) WHERE counter_asset IS NOT NULL;
+
+    CREATE INDEX IF NOT EXISTS expectations_memo ON ${s}.expectations (tenant_id, memo_type, memo_value)
+      WHERE memo_type IS NOT NULL AND memo_value IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS expectations_memo_text ON ${s}.expectations (tenant_id, memo_type, memo_text)
+      WHERE memo_type = 'text' AND memo_text IS NOT NULL;
+
+    DO $do$
+    DECLARE c text;
+    BEGIN
+      FOR c IN
+        SELECT conname FROM pg_constraint
+        WHERE conrelid = '${s}.watched_accounts'::regclass AND contype = 'c'
+      LOOP
+        EXECUTE format('ALTER TABLE ${s}.watched_accounts DROP CONSTRAINT %I', c);
+      END LOOP;
+    END $do$;
+    ALTER TABLE ${s}.watched_accounts ADD CONSTRAINT watched_accounts_source_check CHECK (source IN ('config', 'api', 'discovered'));
+
+    CREATE TABLE IF NOT EXISTS ${s}.discovery_rules (
+      id           text NOT NULL UNIQUE,
+      tenant_id    text NOT NULL,
+      sponsor      text NOT NULL,
+      max_accounts integer NOT NULL CHECK (max_accounts >= 1),
+      last_run_at  timestamptz,
+      last_count   integer,
+      last_error   text,
+      created_at   timestamptz NOT NULL,
+      updated_at   timestamptz NOT NULL,
+      PRIMARY KEY (tenant_id, sponsor)
+    );
+
+    CREATE TABLE IF NOT EXISTS ${s}.ignored_discovered_accounts (
+      tenant_id  text NOT NULL,
+      account    text NOT NULL,
+      removed_at timestamptz NOT NULL,
+      PRIMARY KEY (tenant_id, account)
+    );
+
+    CREATE TABLE IF NOT EXISTS ${s}.wallet_limits (
+      id           text NOT NULL UNIQUE,
+      tenant_id    text NOT NULL,
+      account      text NOT NULL,
+      asset        text NOT NULL,
+      min_decimals integer CHECK (min_decimals IS NULL OR min_decimals BETWEEN 0 AND 38),
+      min_amount   numeric(40, 0),
+      max_decimals integer CHECK (max_decimals IS NULL OR max_decimals BETWEEN 0 AND 38),
+      max_amount   numeric(40, 0),
+      created_at   timestamptz NOT NULL,
+      updated_at   timestamptz NOT NULL,
+      PRIMARY KEY (tenant_id, account, asset),
+      CHECK (min_amount IS NOT NULL OR max_amount IS NOT NULL)
+    );
+
+    ${rlsPolicySql(s, RLS_TENANT_SETTING, ['discovery_rules', 'ignored_discovered_accounts', 'wallet_limits'])}
+
+    DO $do$
+    DECLARE c text;
+    BEGIN
+      FOR c IN
+        SELECT conname FROM pg_constraint
+        WHERE conrelid = '${s}.exceptions'::regclass AND contype = 'c' AND pg_get_constraintdef(oid) LIKE '%code%'
+      LOOP
+        EXECUTE format('ALTER TABLE ${s}.exceptions DROP CONSTRAINT %I', c);
+      END LOOP;
+    END $do$;
+    ALTER TABLE ${s}.exceptions ADD CONSTRAINT exceptions_code_check CHECK (code IN (${list(CORE_EXCEPTION_CODES)}));
+  `,
+  // Movement origins (#179), the token registry (#178), waiting claimable
+  // balances (#180) and second-Horizon confirmations (#182), also merged
+  // without their migration.
+  (s) => `
+    ALTER TABLE ${s}.movements ADD COLUMN IF NOT EXISTS origin_balance_id text;
+    ALTER TABLE ${s}.movements ADD COLUMN IF NOT EXISTS origin_creator text;
+    ALTER TABLE ${s}.movements ADD COLUMN IF NOT EXISTS origin_memo_type text;
+    ALTER TABLE ${s}.movements ADD COLUMN IF NOT EXISTS origin_memo_value text;
+    ALTER TABLE ${s}.movements ADD COLUMN IF NOT EXISTS origin_memo_text bytea;
+    ALTER TABLE ${s}.movements ADD COLUMN IF NOT EXISTS origin_tx_hash text;
+    ALTER TABLE ${s}.movements ADD COLUMN IF NOT EXISTS origin_ledger bigint;
+    ALTER TABLE ${s}.movements DROP CONSTRAINT IF EXISTS movements_origin_memo_type_check;
+    ALTER TABLE ${s}.movements ADD CONSTRAINT movements_origin_memo_type_check
+      CHECK (origin_memo_type IS NULL OR origin_memo_type IN ('text','id','hash','return'));
+    ALTER TABLE ${s}.movements DROP CONSTRAINT IF EXISTS movements_origin_ledger_check;
+    ALTER TABLE ${s}.movements ADD CONSTRAINT movements_origin_ledger_check
+      CHECK (origin_ledger IS NULL OR origin_ledger >= 1);
+    CREATE INDEX IF NOT EXISTS movements_origin_balance
+      ON ${s}.movements (tenant_id, network, origin_balance_id)
+      WHERE origin_balance_id IS NOT NULL;
+
+    CREATE TABLE IF NOT EXISTS ${s}.token_registrations (
+      network         text NOT NULL,
+      asset           text NOT NULL,
+      canonical_asset text,
+      contract_id     text,
+      decimals        integer NOT NULL CHECK (decimals BETWEEN 0 AND 38),
+      symbol          text,
+      name            text,
+      created_at      timestamptz NOT NULL,
+      updated_at      timestamptz NOT NULL,
+      PRIMARY KEY (network, asset)
+    );
+    CREATE INDEX IF NOT EXISTS token_registrations_network ON ${s}.token_registrations (network, asset);
+
+    CREATE TABLE IF NOT EXISTS ${s}.claimable_balances (
+      seq             bigserial PRIMARY KEY,
+      id              text NOT NULL UNIQUE,
+      tenant_id       text NOT NULL,
+      network         text NOT NULL,
+      account         text NOT NULL,
+      balance_id      text NOT NULL,
+      asset           text NOT NULL,
+      decimals        integer NOT NULL CHECK (decimals BETWEEN 0 AND 38),
+      amount          text NOT NULL CHECK (amount ~ '^[1-9][0-9]*$'),
+      creator         text,
+      memo_type       text CHECK (memo_type IS NULL OR memo_type IN ('text','id','hash','return')),
+      memo_value      text,
+      memo_text       bytea,
+      tx_hash         text,
+      ledger          bigint CHECK (ledger IS NULL OR ledger >= 1),
+      claimable_from  timestamptz,
+      claimable_until timestamptz,
+      conditions      jsonb,
+      status          text NOT NULL CHECK (status IN ('waiting','claimed','gone')),
+      created_at      timestamptz NOT NULL,
+      updated_at      timestamptz NOT NULL,
+      UNIQUE (tenant_id, network, balance_id)
+    );
+    CREATE INDEX IF NOT EXISTS claimable_balances_queue ON ${s}.claimable_balances (tenant_id, network, status, seq);
+    CREATE INDEX IF NOT EXISTS claimable_balances_account ON ${s}.claimable_balances (tenant_id, network, account, seq);
+
+    CREATE TABLE IF NOT EXISTS ${s}.movement_confirmations (
+      tenant_id        text NOT NULL,
+      movement_id      text NOT NULL UNIQUE REFERENCES ${s}.movements (id),
+      status           text NOT NULL CHECK (status IN ('confirmed','different','absent','unavailable')),
+      horizon          text NOT NULL,
+      checked_at       timestamptz NOT NULL,
+      first_attempt_at timestamptz NOT NULL,
+      attempts         integer NOT NULL CHECK (attempts >= 1),
+      evidence         jsonb,
+      PRIMARY KEY (tenant_id, movement_id)
+    );
+    CREATE INDEX IF NOT EXISTS movement_confirmations_attempts ON ${s}.movement_confirmations (tenant_id, first_attempt_at);
+
+    DO $do$
+    DECLARE c text;
+    BEGIN
+      FOR c IN
+        SELECT conname FROM pg_constraint
+        WHERE conrelid = '${s}.events'::regclass AND contype = 'c' AND pg_get_constraintdef(oid) LIKE '%type%'
+      LOOP
+        EXECUTE format('ALTER TABLE ${s}.events DROP CONSTRAINT %I', c);
+      END LOOP;
+    END $do$;
+    ALTER TABLE ${s}.events ADD CONSTRAINT events_type_check CHECK (type IN (${list(CORE_EVENT_TYPES)}));
+  `,
 ]
 
 export const SCHEMA_LISTS = {

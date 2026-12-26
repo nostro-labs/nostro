@@ -14,6 +14,8 @@ export default defineConfig({
     include: ['test/**/*.test.ts'],
     // Each test gets its own schema, but they share one database; keep files serial.
     fileParallelism: false,
+    // Each test migrates a fresh schema; a test that opens three stores can pass 5s on a slow disk.
+    testTimeout: 30_000,
     coverage: {
       provider: 'v8',
       include: ['src/**'],

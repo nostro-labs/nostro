@@ -2050,7 +2050,7 @@ class SqliteTx extends SqliteReader implements StoreTx {
            origin_balance_id, origin_creator, origin_memo_type, origin_memo_value, origin_memo_text,
            origin_tx_hash, origin_ledger,
            ledger, tx_hash, operation_id, occurred_at, enrichment, disposition, created_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)
          ON CONFLICT (tenant_id, network, source, external_id) DO NOTHING
          RETURNING *`,
         [

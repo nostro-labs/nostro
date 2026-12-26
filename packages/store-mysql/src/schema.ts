@@ -959,6 +959,119 @@ export const MIGRATIONS: readonly ((s: string) => readonly string[])[] = [
         ADD COLUMN origin_tx_hash ${T},
         ADD COLUMN origin_ledger BIGINT`,
    ],
+  // #181, #183, #184, #185: path-payment counter amounts, indexed expectation
+  // memos, sponsor discovery rules & ignored list, wallet limits & WALLET_PROBLEM.
+  // Merged without its migration at first; the migration above added only the
+  // counter columns, so their checks and index are added here.
+  (s) => [
+    `ALTER TABLE ${s}.movements ADD CONSTRAINT movements_counter_decimals_check CHECK (counter_decimals IS NULL OR counter_decimals BETWEEN 0 AND 38)`,
+    `ALTER TABLE ${s}.movements ADD CONSTRAINT movements_counter_amount_check CHECK (counter_amount IS NULL OR counter_amount > 0)`,
+    `ALTER TABLE ${s}.movements ADD CONSTRAINT movements_counter_triplet_check CHECK ((counter_asset IS NULL) = (counter_decimals IS NULL) AND (counter_decimals IS NULL) = (counter_amount IS NULL))`,
+    `CREATE INDEX movements_counter_asset ON ${s}.movements (tenant_id, counter_asset, seq)`,
+    `CREATE INDEX expectations_memo ON ${s}.expectations (tenant_id, memo_type, memo_value)`,
+    `CREATE INDEX expectations_memo_text ON ${s}.expectations (tenant_id, memo_type, memo_text(191))`,
+    `ALTER TABLE ${s}.watched_accounts DROP CHECK watched_accounts_source_check`,
+    `ALTER TABLE ${s}.watched_accounts ADD CONSTRAINT watched_accounts_source_check CHECK (source IN ('config', 'api', 'discovered'))`,
+    `CREATE TABLE IF NOT EXISTS ${s}.discovery_rules (
+       id           ${T} NOT NULL UNIQUE,
+       tenant_id    ${T} NOT NULL,
+       sponsor      ${T} NOT NULL,
+       max_accounts INT NOT NULL,
+       last_run_at  ${TIME} NULL,
+       last_count   INT NULL,
+       last_error   TEXT NULL,
+       created_at   ${TIME} NOT NULL,
+       updated_at   ${TIME} NOT NULL,
+       PRIMARY KEY (tenant_id, sponsor),
+       CHECK (max_accounts >= 1)
+     )${ENGINE}`,
+    `CREATE TABLE IF NOT EXISTS ${s}.ignored_discovered_accounts (
+       tenant_id  ${T} NOT NULL,
+       account    ${T} NOT NULL,
+       removed_at ${TIME} NOT NULL,
+       PRIMARY KEY (tenant_id, account)
+     )${ENGINE}`,
+    `CREATE TABLE IF NOT EXISTS ${s}.wallet_limits (
+       id           ${T} NOT NULL UNIQUE,
+       tenant_id    ${T} NOT NULL,
+       account      ${T} NOT NULL,
+       asset        ${T} NOT NULL,
+       min_decimals INT NULL,
+       min_amount   ${MONEY} NULL,
+       max_decimals INT NULL,
+       max_amount   ${MONEY} NULL,
+       created_at   ${TIME} NOT NULL,
+       updated_at   ${TIME} NOT NULL,
+       PRIMARY KEY (tenant_id, account, asset),
+       CHECK (min_decimals IS NULL OR min_decimals BETWEEN 0 AND 38),
+       CHECK (max_decimals IS NULL OR max_decimals BETWEEN 0 AND 38),
+       CHECK (min_amount IS NOT NULL OR max_amount IS NOT NULL)
+     )${ENGINE}`,
+    `ALTER TABLE ${s}.exceptions DROP CHECK exceptions_code_check`,
+    `ALTER TABLE ${s}.exceptions ADD CONSTRAINT exceptions_code_check CHECK (code IN (${list(CORE_EXCEPTION_CODES)}))`,
+  ],
+  // Movement origins (#179), the token registry (#178), waiting claimable
+  // balances (#180) and second-Horizon confirmations (#182), also merged
+  // without their migration. The origin columns came with the counter columns.
+  (s) => [
+    `ALTER TABLE ${s}.movements ADD CONSTRAINT movements_origin_memo_type_check CHECK (origin_memo_type IS NULL OR origin_memo_type IN (${MEMO_TYPES}))`,
+    `ALTER TABLE ${s}.movements ADD CONSTRAINT movements_origin_ledger_check CHECK (origin_ledger IS NULL OR origin_ledger >= 1)`,
+    `CREATE INDEX movements_origin_balance ON ${s}.movements (tenant_id, network, origin_balance_id)`,
+    `CREATE TABLE IF NOT EXISTS ${s}.token_registrations (
+       network         ${T} NOT NULL,
+       asset           ${T} NOT NULL,
+       canonical_asset ${T},
+       contract_id     ${T},
+       decimals        SMALLINT NOT NULL CONSTRAINT token_registrations_decimals_check CHECK (decimals BETWEEN 0 AND 38),
+       symbol          ${T},
+       name            ${T},
+       created_at      ${TIME} NOT NULL,
+       updated_at      ${TIME} NOT NULL,
+       PRIMARY KEY (network, asset)
+     )${ENGINE}`,
+    `CREATE INDEX token_registrations_network ON ${s}.token_registrations (network, asset)`,
+    `CREATE TABLE IF NOT EXISTS ${s}.claimable_balances (
+       seq             BIGINT NOT NULL AUTO_INCREMENT UNIQUE KEY,
+       id              ${T} PRIMARY KEY,
+       tenant_id       ${T} NOT NULL,
+       network         ${T} NOT NULL,
+       account         ${T} NOT NULL,
+       balance_id      ${T} NOT NULL,
+       asset           ${T} NOT NULL,
+       decimals        SMALLINT NOT NULL CONSTRAINT claimable_balances_decimals_check CHECK (decimals BETWEEN 0 AND 38),
+       amount          ${MONEY} NOT NULL CONSTRAINT claimable_balances_amount_check CHECK (amount > 0),
+       creator         ${T},
+       memo_type       ${T} CONSTRAINT claimable_balances_memo_type_check CHECK (memo_type IS NULL OR memo_type IN (${MEMO_TYPES})),
+       memo_value      ${T},
+       memo_text       BLOB,
+       tx_hash         ${T},
+       ledger          BIGINT CONSTRAINT claimable_balances_ledger_check CHECK (ledger IS NULL OR ledger >= 1),
+       claimable_from  ${TIME},
+       claimable_until ${TIME},
+       conditions      LONGTEXT,
+       status          ${T} NOT NULL CONSTRAINT claimable_balances_status_check CHECK (status IN ('waiting', 'claimed', 'gone')),
+       created_at      ${TIME} NOT NULL,
+       updated_at      ${TIME} NOT NULL,
+       UNIQUE (tenant_id, network, balance_id)
+     )${ENGINE}`,
+    `CREATE INDEX claimable_balances_queue ON ${s}.claimable_balances (tenant_id, network, status, seq)`,
+    `CREATE INDEX claimable_balances_account ON ${s}.claimable_balances (tenant_id, network, account, seq)`,
+    `CREATE TABLE IF NOT EXISTS ${s}.movement_confirmations (
+       tenant_id        ${T} NOT NULL,
+       movement_id      ${T} NOT NULL UNIQUE,
+       status           ${T} NOT NULL CONSTRAINT movement_confirmations_status_check CHECK (status IN ('confirmed', 'different', 'absent', 'unavailable')),
+       horizon          ${T} NOT NULL,
+       checked_at       ${TIME} NOT NULL,
+       first_attempt_at ${TIME} NOT NULL,
+       attempts         INT NOT NULL CONSTRAINT movement_confirmations_attempts_check CHECK (attempts >= 1),
+       evidence         LONGTEXT,
+       PRIMARY KEY (tenant_id, movement_id),
+       CONSTRAINT movement_confirmations_movement_fk FOREIGN KEY (movement_id) REFERENCES ${s}.movements (id) ON DELETE RESTRICT
+     )${ENGINE}`,
+    `CREATE INDEX movement_confirmations_attempts ON ${s}.movement_confirmations (tenant_id, first_attempt_at)`,
+    `ALTER TABLE ${s}.events DROP CHECK events_type_check`,
+    `ALTER TABLE ${s}.events ADD CONSTRAINT events_type_check CHECK (type IN (${list(CORE_EVENT_TYPES)}))`,
+  ],
  ]
 
 export const SCHEMA_LISTS = {

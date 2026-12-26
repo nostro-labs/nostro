@@ -767,7 +767,7 @@ describe('SqliteStore', () => {
     expect([...SCHEMA_LISTS.eventTypes]).toEqual([...EVENT_TYPES])
   })
 
-  it('covers every table with a tenant_id column during tenant removal', async () => {
+  it('removes exactly the tables with a tenant_id column during tenant removal', async () => {
     const filename = freshFile()
     const store = await freshStore(filename)
     await store.close()
@@ -782,9 +782,8 @@ describe('SqliteStore', () => {
         .filter((name) =>
           (db.pragma(`table_info("${name}")`) as { name: string }[]).some((c) => c.name === 'tenant_id'),
         )
-      const covered = new Set<string>(TENANT_DELETE_ORDER)
-      const missing = withTenantId.filter((name) => !covered.has(name))
-      expect(missing).toEqual([])
+      // tenant_removals has no tenant_id column (it names removed_tenant_id) and outlives the tenant.
+      expect(withTenantId.sort()).toEqual([...TENANT_DELETE_ORDER].sort())
     } finally {
       db.close()
     }

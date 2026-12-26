@@ -51,19 +51,22 @@ GRANT TRIGGER ON `nostro`.* TO 'nostro_user'@'%';
 FLUSH PRIVILEGES;
 ```
 
-If the binary log is enabled (the default on most MySQL 8.0 setups), you also need one of:
+If the binary log is enabled (the default on most MySQL 8.0 setups) and the user does not have
+`SUPER`, MySQL also refuses to create triggers unless one of these holds. With the binary log off,
+or for a user with `SUPER`, neither is needed:
 
 - **Option A** — give the user `SUPER`:
   ```sql
   GRANT SUPER ON *.* TO 'nostro_user'@'%';
   ```
-- **Option B** — set the global variable (no `SUPER` required):
+- **Option B** — an administrator sets the global variable. It relaxes the check for every user
+  who can create triggers or stored functions, not only nostro's:
   ```sql
   SET GLOBAL log_bin_trust_function_creators = 1;
   ```
 
-`migrate()` probes trigger creation before making any changes. If the privilege is missing it stops
-with a message that names the setting and the grant, and the database is left untouched.
+`migrate()` probes trigger creation on a scratch table, which it drops again, before changing the
+schema. If MySQL refuses, it stops with a message that says which of the two cases applies.
 
 **Resumable migrations.** Each migration version is recorded _after_ its statements finish. DDL
 helpers check `information_schema` before executing, so a deployment stopped mid-migration can be

@@ -22,7 +22,7 @@ import {
 } from '@nostro-labs/nostro'
 import { describeStoreConformance, describeStoreProperties, describeTenantAdminConformance } from '@nostro-labs/store-conformance'
 import { MysqlStore, STORE_CONTRACT_VERSION } from '../src/index.js'
-import { MIGRATIONS, SCHEMA_LISTS } from '../src/schema.js'
+import { MIGRATION_CHECKSUMS, MIGRATIONS, SCHEMA_LISTS } from '../src/schema.js'
 
 const url = process.env.NOSTRO_TEST_MYSQL_DATABASE_URL
 if (url === undefined && process.env.CI !== undefined) {
@@ -433,7 +433,7 @@ if (admin === undefined) {
       expect(() => new MysqlStore({})).toThrow(/needs a pool or a connectionString/)
     })
 
-    it('covers every table with a tenant_id column during tenant removal', async () => {
+    it('removes exactly the tables with a tenant_id column during tenant removal', async () => {
       const database = `nostro_test_${randomUUID().replaceAll('-', '').slice(0, 16)}`
       databases.push(database)
       await admin!.query(`CREATE DATABASE ${quote(database)} CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin`)
@@ -446,9 +446,8 @@ if (admin === undefined) {
           ORDER BY TABLE_NAME`,
         [database],
       )
-      const covered = new Set<string>(TENANT_DELETE_ORDER)
-      const missing = rows.map((r) => String(r.table_name)).filter((name) => !covered.has(name))
-      expect(missing).toEqual([])
+      // tenant_removals has no tenant_id column (it names removed_tenant_id) and outlives the tenant.
+      expect(rows.map((r) => String(r.table_name)).sort()).toEqual([...TENANT_DELETE_ORDER].sort())
       await store.close()
     })
 
@@ -594,18 +593,30 @@ if (admin === undefined) {
 
         // Apply all migrations up to stopVersion - 1 fully, then partially apply stopVersion
         // by running just its first statement and recording the version up to stopVersion - 1.
-        const partialStore = new MysqlStore({ connectionString: url!, database })
-        await partialStore.migrate()
-        // Simulate the stuck state: delete migrations from stopVersion onward and
-        // drop the objects that those migrations created.
-        await admin!.query(`DELETE FROM ${quote(database)}.migrations WHERE version >= ?`, [stopVersion])
+        // (Re-running finished migrations over a fully migrated database is not a state a stop can
+        // leave behind: a later migration's changes would be undone by an earlier one.)
+        const conn = await admin!.getConnection()
+        try {
+          await conn.query(`USE ${quote(database)}`)
+          await conn.query(
+            `CREATE TABLE ${quote(database)}.migrations (
+               version INT NOT NULL PRIMARY KEY, checksum VARCHAR(64), applied_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)
+             ) ENGINE=InnoDB`,
+          )
+          for (let v = 1; v < stopVersion; v++) {
+            for (const statement of MIGRATIONS[v - 1]!(quote(database))) await conn.query(statement)
+            await conn.query(`INSERT INTO ${quote(database)}.migrations (version, checksum) VALUES (?, ?)`, [v, MIGRATION_CHECKSUMS[v - 1]!])
+          }
+          await conn.query(MIGRATIONS[stopVersion - 1]!(quote(database))[0]!)
+        } finally {
+          conn.release()
+        }
         // migrate() should now resume and finish cleanly.
         await store.migrate()
 
         const result = await store.checkSchema()
         expect(result.ok, `migration stopped at version ${stopVersion} did not produce a clean schema: ${JSON.stringify(result.differences)}`).toBe(true)
         await admin!.query(`DROP DATABASE IF EXISTS ${quote(database)}`)
-        await partialStore.close()
         await store.close()
       }
       await cleanStore.close()

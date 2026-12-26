@@ -12,6 +12,8 @@ export default defineConfig({
   test: {
     include: ['test/**/*.test.ts'],
     fileParallelism: false,
+    // Each test migrates a fresh schema; a test that opens three stores can pass 5s on a slow disk.
+    testTimeout: 30_000,
     coverage: {
       provider: 'v8',
       include: ['src/**'],
