@@ -374,3 +374,49 @@ describe('RpcTokenEventsSource cursor', () => {
     expect(seen.sort()).toEqual([...all].sort())
   })
 })
+
+// ─── SAC supply events and events between other accounts ────────────────────
+
+describe('RpcTokenEventsSource SAC supply events', () => {
+  const asset = string(`USDC:${ADMIN}`)
+  /** A protocol 23 claimable-balance address (ScAddress type 3), which the decoder does not read. */
+  const balance = Buffer.concat([u32(18), u32(3), u32(0), Buffer.alloc(32, 0x0d)]).toString('base64')
+
+  it.each([
+    ['a CAP-67 mint', [symbol('mint'), TOPIC_A, asset]],
+    ['a CAP-46-6 mint', [symbol('mint'), TOPIC_ADMIN, TOPIC_A, asset]],
+    ['a burn', [symbol('burn'), TOPIC_A, asset]],
+    ['a CAP-67 clawback', [symbol('clawback'), TOPIC_A, asset]],
+    ['a CAP-46-6 clawback', [symbol('clawback'), TOPIC_ADMIN, TOPIC_A, asset]],
+    ['a transfer to a claimable balance', [symbol('transfer'), TOPIC_A, balance, asset]],
+  ])('skips %s with a trailing asset topic, warning once, and reads on', async (_label, topic) => {
+    const events = [rpcEvent(150, 1, topic), rpcEvent(150, 2, [symbol('transfer'), TOPIC_B, TOPIC_A])]
+    const warnings: string[] = []
+    const result = await pull(source(new ScriptedRpc({ events, latestLedger: 150 }), { onWarning: (m) => warnings.push(m) }))
+    expect(result.movements).toEqual([expect.objectContaining({ kind: 'transfer', direction: 'credit', externalId: `${eventId(150, 2)}:credit` })])
+    expect(result.cursor).toBe(eventId(150, 2))
+    expect(warnings).toHaveLength(1)
+    expect(warnings[0]).toMatch(new RegExp(`^\\w+ events for ${TOKEN_ID} include a SEP-11 asset topic; Horizon records these$`))
+  })
+
+  it('skips an event between other accounts even when one of its topics cannot be read', async () => {
+    const events = [
+      rpcEvent(150, 1, [symbol('transfer'), TOPIC_B, balance, asset]),
+      rpcEvent(150, 2, [symbol('transfer'), TOPIC_B, balance]),
+      rpcEvent(150, 3, [symbol('mint'), balance]),
+      rpcEvent(150, 4, [symbol('burn'), TOPIC_B, asset]),
+      rpcEvent(150, 5, [symbol('transfer'), TOPIC_B, TOPIC_A]),
+    ]
+    const result = await pull(source(new ScriptedRpc({ events, latestLedger: 150 })))
+    expect(result.movements.map((m) => m.externalId)).toEqual([`${eventId(150, 5)}:credit`])
+    expect(result.cursor).toBe(eventId(150, 5))
+  })
+
+  it.each([
+    ['a SEP-41 transfer to an address it cannot read', [symbol('transfer'), TOPIC_A, balance], /unreadable address topic/],
+    ['a burn with a 3rd topic that is not an asset', [symbol('burn'), TOPIC_A, symbol('extra')], /unreadable address topic: extra/],
+    ['a mint with a 4th topic that is not an asset', [symbol('mint'), TOPIC_ADMIN, TOPIC_A, symbol('extra')], /mint event has an unreadable 4th topic: extra/],
+  ])('still fails closed on %s for the watched account', async (_label, topic, message) => {
+    await expect(pull(source(new ScriptedRpc({ events: [rpcEvent(150, 1, topic)] })))).rejects.toThrow(message)
+  })
+})

@@ -10,6 +10,12 @@
  *   never from the constructor.
  * - SAC / SEP-11 asset events (a trailing `CODE:ISSUER` topic) are skipped with
  *   one warning per token, because Horizon already records those movements.
+ *   That covers every SAC shape: `transfer` (from, to, asset), `mint` and
+ *   `clawback` (one or two addresses, then the asset: CAP-67 dropped the admin
+ *   topic CAP-46-6 had) and `burn` (from, asset).
+ * - A topic the decoder cannot read (for example a protocol 23 claimable-balance
+ *   or liquidity-pool address) is never the watched account, so an event
+ *   between other accounts is skipped whatever its topics hold.
  * - Unknown event names are skipped; a *known* event with an unreadable value
  *   fails closed so a partial replay cannot silently drop money.
  * - No more than 25 tokens: at most 5 contracts per filter and 5 filters.
@@ -28,8 +34,8 @@ import {
   type NormalizeEventContext,
   type RawContractEvent,
 } from '../events/normalize.js'
-import type { StellarRpcLike } from './client.js'
-import { decodeAmount, decodeTopics, isSep11AssetTopic, ledgerOfEventId } from './scval.js'
+import type { RpcEvent, StellarRpcLike } from './client.js'
+import { ScValDecodeError, decodeAmount, decodeTopic, isSep11AssetTopic, ledgerOfEventId } from './scval.js'
 
 export interface TokenConfig {
   /** C... contract id. */
@@ -82,6 +88,17 @@ const EVENT_TOPICS: readonly (readonly string[])[] = [
 ]
 
 type EventName = keyof typeof TOPIC
+
+/**
+ * Where a Stellar Asset Contract puts its SEP-11 asset topic, after the
+ * address topics: CAP-67 shapes first, then the CAP-46-6 ones with an admin.
+ */
+const SAC_ASSET_TOPIC: Readonly<Record<EventName, readonly number[]>> = {
+  transfer: [3], // transfer, from, to, asset
+  mint: [2, 3], // mint, to, asset | mint, admin, to, asset
+  burn: [2], // burn, from, asset
+  clawback: [2, 3], // clawback, from, asset | clawback, admin, from, asset
+}
 
 const EVENT_NAMES: Readonly<Record<string, EventName>> = {
   [TOPIC.transfer]: 'transfer',
@@ -172,19 +189,19 @@ export class RpcTokenEventsSource {
         lastEventId = event.id
         continue
       }
-      const rawTopics = decodeTopics(event.topic)
       // EVENT_NAMES is keyed by the first topic's XDR, as sent in the filter, not by its decoded symbol.
       const name = EVENT_NAMES[event.topic[0] ?? '']
       if (name === undefined) {
         lastEventId = event.id
         continue // an unrelated contract event, not an error
       }
-      const topics = rawTopics.map(baseAccount)
-      if (!isWatched(topics, request.account)) {
+      const read = event.topic.map(readTopic)
+      if (!isWatched(read, request.account)) {
         lastEventId = event.id
         continue
       }
-      if (!checkShape(name, topics, event.id, token, this.onWarning, this.warnedSac)) {
+      const topics = checkShape(name, read, event, token, this.onWarning, this.warnedSac)
+      if (topics === null) {
         lastEventId = event.id
         continue
       }
@@ -238,36 +255,53 @@ export class RpcTokenEventsSource {
   }
 }
 
+/**
+ * A topic as the normaliser compares it (muxed addresses as their base
+ * account), or null when the decoder cannot read it. An unreadable topic is
+ * not an address the decoder knows, so it is never the watched account.
+ */
+function readTopic(base64: string): string | null {
+  try {
+    return baseAccount(decodeTopic(base64))
+  } catch (err) {
+    if (err instanceof ScValDecodeError) return null
+    throw err
+  }
+}
+
 /** True when at least one address topic belongs to the requested account. */
-function isWatched(topics: readonly string[], account: string): boolean {
+function isWatched(topics: readonly (string | null)[], account: string): boolean {
   return topics.slice(1, 3).some((value) => value === baseAccount(account))
 }
 
-/** Validate the shape of a known event; `false` means skip (SAC/SEP-11 case). */
+/**
+ * Validate the shape of a known event that involves the watched account and
+ * return its topics, or null to skip it (the SAC / SEP-11 case).
+ */
 function checkShape(
   name: EventName,
-  topics: readonly string[],
-  id: string,
+  topics: readonly (string | null)[],
+  event: RpcEvent,
   token: TokenConfig,
   onWarning: (message: string) => void,
   warnedSac: Set<string>,
-): boolean {
-  const [, first, second, extra] = topics
-  if (extra !== undefined) {
-    if (name !== 'transfer' || !isSep11AssetTopic(extra)) throw shapeError(id, `${name} event has an unreadable 4th topic: ${extra}`)
+): string[] | null {
+  const last = topics.length - 1
+  const trailing = topics[last]
+  if (SAC_ASSET_TOPIC[name].includes(last) && typeof trailing === 'string' && isSep11AssetTopic(trailing)) {
     if (!warnedSac.has(token.id)) {
       warnedSac.add(token.id)
       onWarning(`${name} events for ${token.id} include a SEP-11 asset topic; Horizon records these`)
     }
-    return false
+    return null
   }
+  const shown = (i: number): string => topics[i] ?? event.topic[i] ?? ''
+  const id = event.id
+  if (topics.length > 3) throw shapeError(id, `${name} event has an unreadable 4th topic: ${shown(3)}`)
   const minimum = name === 'transfer' ? 3 : 2
-  if (topics.length < minimum || first === undefined || (name === 'transfer' && second === undefined)) {
-    throw shapeError(id, `${name} event is missing an address topic`)
-  }
-  assertAddress(first, id)
-  if (second !== undefined) assertAddress(second, id)
-  return true
+  if (topics.length < minimum) throw shapeError(id, `${name} event is missing an address topic`)
+  for (let i = 1; i < topics.length; i++) assertAddress(topics[i] ?? null, shown(i), id)
+  return topics.map((topic) => topic ?? '')
 }
 
 function shapeError(id: string, message: string): UnknownEventError {
@@ -283,9 +317,9 @@ function shapeError(id: string, message: string): UnknownEventError {
   return new UnknownEventError(event, message)
 }
 
-function assertAddress(value: string, id: string): void {
-  if (/^[GC][A-Z2-7]{55}$/.test(value) || /^M[A-Z2-7]{68}$/.test(value)) return
-  throw shapeError(id, `event has an unreadable address topic: ${value}`)
+function assertAddress(value: string | null, shown: string, id: string): void {
+  if (value !== null && (/^[GC][A-Z2-7]{55}$/.test(value) || /^M[A-Z2-7]{68}$/.test(value))) return
+  throw shapeError(id, `event has an unreadable address topic: ${shown}`)
 }
 
 /** Movements carry G... accounts even when the RPC topic was M.... */
