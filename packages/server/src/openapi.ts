@@ -844,7 +844,7 @@ export function buildOpenApi() {
           responses: {
             '200': ok('MoveAccountResult'),
             '409': problem('The effective date falls inside a closed accounting period (`resolution_refused`).'),
-            '422': problem('`from` is a cash account (`invalid_request`).'),
+            '422': problem('`from` is a cash account, or the same code as `to` (`invalid_request`).'),
             ...errors,
           },
         },

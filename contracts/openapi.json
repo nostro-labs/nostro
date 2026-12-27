@@ -6994,7 +6994,7 @@
                   }
                 }
               },
-              "description": "`from` is a cash account (`invalid_request`)."
+              "description": "`from` is a cash account, or the same code as `to` (`invalid_request`)."
             },
             "429": {
               "content": {

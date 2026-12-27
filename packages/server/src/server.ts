@@ -2107,6 +2107,7 @@ export function createServer(options: ServerOptions): FastifyInstance {
           },
         },
         async ({ tenantId, body }) => {
+          if (body.from === body.to) throw new HttpProblem(422, 'invalid_request', '"from" and "to" must be different account codes.')
           try {
             const result = await moveAccount({
               store,

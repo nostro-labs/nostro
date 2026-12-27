@@ -181,6 +181,18 @@ describe('POST /v1/chart/move with options', () => {
   }, 30_000)
 })
 
+describe('POST /v1/chart/move refusals', () => {
+  it('answers 422 for a move from an account to itself, and posts nothing', async () => {
+    const { app, post } = serve(new MemoryStore())
+    expect((await post('/v1/journal', writeOff())).statusCode).toBe(201)
+    const res = await post('/v1/chart/move', { from: 'expenses:write-off', to: 'expenses:write-off' })
+    expect(res.statusCode).toBe(422)
+    expect(res.headers['content-type']).toMatch(/^application\/problem\+json/)
+    expect(res.json()).toMatchObject({ code: 'invalid_request', detail: '"from" and "to" must be different account codes.' })
+    expect((await app.inject({ url: '/v1/journal', headers: auth() })).json().data).toHaveLength(1)
+  }, 30_000)
+})
+
 describe('POST /v1/journal refusals', () => {
   it('answers 422 for a line it cannot post exactly or a role a manual entry may not use', async () => {
     const { app, post } = serve(new MemoryStore())
