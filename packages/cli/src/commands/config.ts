@@ -8,7 +8,7 @@ import { COMMON, NETWORK, database, flag, tenant } from '../args.js'
 import { rawSetting, stringSetting, stringsSetting, numberSetting } from '../config.js'
 import type { Command } from '../command.js'
 import { json, table, write } from '../io.js'
-import { redact } from '../store.js'
+import { displayProviderUrl, redact } from '../store.js'
 
 /** Strip both username and password from a URL, for display, without otherwise changing it. */
 const safeUrl = (url: string): string => {
@@ -65,7 +65,7 @@ ${COMMON_HELP_CONFIG}`,
       ['db', safeUrl(database(args, io)), sourceOf('db')],
       ['tenant', tenant(args, io), sourceOf('tenant')],
       ['network', net.name, sourceOf('network')],
-      ['horizon', net.horizon === undefined ? '(network default)' : safeUrl(net.horizon), sourceOf('horizon')],
+      ['horizon', net.horizon === undefined ? '(network default)' : displayProviderUrl(net.horizon), sourceOf('horizon')],
       ['accounts', stringsSetting('accounts', args, io).value.join(', ') || '(none)', sourceOf('accounts')],
       ['schema', stringSetting('schema', args, io, 'nostro').value!, sourceOf('schema')],
       ['port', String(numberSetting('port', args, io, 8080, 0, 65_535).value), sourceOf('port')],

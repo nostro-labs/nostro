@@ -35,6 +35,21 @@ export function redact(url: string): string {
   }
 }
 
+/**
+ * A Horizon or RPC URL as nostro prints it: scheme and host only. Providers put
+ * API keys in the userinfo, the path or the query, and printed URLs end up in
+ * logs and bug reports. A hidden path or query is shown as `/…`.
+ */
+export function displayProviderUrl(url: string): string {
+  try {
+    const u = new URL(url)
+    const hidden = (u.pathname !== '' && u.pathname !== '/') || u.search !== '' || u.username !== '' || u.password !== ''
+    return `${u.protocol}//${u.host}${hidden ? '/…' : ''}`
+  } catch {
+    return '(unparseable URL)'
+  }
+}
+
 export async function openStore(db: string, io: Io, options: { create: boolean }, args?: Args): Promise<OpenedStore> {
   if (POSTGRES.test(db)) {
     const { PostgresStore } = await import('@nostro-labs/store-postgres')

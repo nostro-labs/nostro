@@ -169,6 +169,15 @@ describe('config profiles', () => {
     }
   })
 
+  it('shows only the scheme and host of a Horizon URL, which may hold a provider key', async () => {
+    for (const horizon of ['https://horizon.example/key/supersecret', 'https://horizon.example/?apikey=supersecret']) {
+      const r = await rows(workspace(), [], { NOSTRO_HORIZON_URL: horizon })
+      expect(r.horizon!.value).toBe('https://horizon.example/…')
+      const text = await nostro(workspace(), ['config'], { env: { NOSTRO_HORIZON_URL: horizon } })
+      expect(text.stdout).not.toContain('supersecret')
+    }
+  })
+
   it('never prints a password from a flag or environment URL, in text or JSON', async () => {
     const secretDb = 'postgres://alice:supersecret@db.example/pubnet'
     const cwd = workspace()

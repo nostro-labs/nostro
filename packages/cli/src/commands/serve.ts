@@ -33,7 +33,7 @@ import type { Loop } from '../serve-loops.js'
 import { tenantPlans } from '../serve-tenants.js'
 import type { TenantPlan, Webhook } from '../serve-tenants.js'
 import { RoundManager } from '../rounds.js'
-import { assertCurrent, openStore, redact } from '../store.js'
+import { assertCurrent, displayProviderUrl, openStore, redact } from '../store.js'
 import type { StreamProgress } from '../work.js'
 import { reconcileAll, syncAll } from '../work.js'
 import { readKinds } from './report.js'
@@ -461,7 +461,7 @@ async function runTenants(o: RunOptions): Promise<void> {
     }
 
     if (o.useSse && plan.network !== null) {
-      await line(io.stdout, id, `SSE accelerator enabled on ${plan.network.horizon}.`)
+      await line(io.stdout, id, `SSE accelerator enabled on ${displayProviderUrl(plan.network.horizon)}.`)
       const watcher = new StreamWatcher({
         horizonUrl: plan.network.horizon,
         onWake: () => sync.wake(),
