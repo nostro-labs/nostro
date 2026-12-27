@@ -247,6 +247,9 @@ const CONNECTION_FLAGS = {
   multipleStatements: false,
 }
 
+/** Connection options that take true or false. */
+const BOOLEAN_OPTIONS = new Set(['ssl', 'allowPublicKeyRetrieval'])
+
 function parseConnectionString(url: string): ParsedUrl {
   let parsed: URL
   try {
@@ -264,7 +267,8 @@ function parseConnectionString(url: string): ParsedUrl {
     password: decodeURIComponent(parsed.password),
   }
   for (const [key, value] of parsed.searchParams) {
-    config[key] = key === 'ssl' ? value !== 'false' && value !== '0' : value
+    // Boolean options arrive as text; "false" must not read as a truthy string.
+    config[key] = BOOLEAN_OPTIONS.has(key) ? value !== 'false' && value !== '0' : value
   }
   return { config, database }
 }

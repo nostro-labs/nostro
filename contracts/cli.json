@@ -533,6 +533,9 @@
         "db": {
           "type": "string"
         },
+        "force": {
+          "type": "boolean"
+        },
         "help": {
           "short": "h",
           "type": "boolean"
@@ -1708,6 +1711,9 @@
         "account": {
           "type": "string"
         },
+        "all": {
+          "type": "boolean"
+        },
         "api": {
           "type": "string"
         },
@@ -1763,6 +1769,10 @@
         "opening-costs": {
           "type": "string"
         },
+        "price": {
+          "multiple": true,
+          "type": "string"
+        },
         "profile": {
           "type": "string"
         },
@@ -1776,10 +1786,10 @@
           "type": "string"
         }
       },
-      "summary": "Trial balance, account ledger, balance sheet, income statement, aging, intercompany, changes, and gains",
+      "summary": "Trial balance, account ledger, balance sheet, income statement, aging, intercompany, changes, gains, and holdings",
       "supportsJson": true,
       "supportsJsonl": false,
-      "usage": "<trial-balance|ledger|balance-sheet|income|aging|intercompany|changes|gains> [options]"
+      "usage": "<trial-balance|ledger|balance-sheet|income|aging|intercompany|changes|gains|holdings> [options]"
     },
     {
       "name": "resolve",

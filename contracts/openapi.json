@@ -15611,7 +15611,7 @@
           "security": [
             {
               "apiKey": [
-                "accounts"
+                "operator"
               ]
             }
           ],

@@ -79,3 +79,16 @@ re-run and will only apply the remaining statements. A database left stuck by an
 will finish correctly with the new code.
 
 **Status:** 0.1.0, early: API may change before 1.0.
+
+## Connecting to MySQL 8 without TLS
+
+MySQL 8 authenticates with `caching_sha2_password` by default. Until the server has cached a
+user's password (for example after a restart), logging in over a connection without TLS needs
+the server's RSA public key. The MySQL driver no longer fetches that key over an unencrypted
+connection, because anyone on the network path could substitute their own key and learn the
+password. Choose one, as query parameters on the connection string:
+
+- **TLS** (recommended): `mysql://user:password@host/nostro?ssl=true`. The server's certificate must
+  be trusted by Node.
+- **A trusted local link only**, such as a test database on 127.0.0.1:
+  `mysql://user:password@127.0.0.1/nostro?allowPublicKeyRetrieval=true`.

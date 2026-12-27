@@ -733,7 +733,7 @@
                 "type": "AssetId"
               },
               {
-                "declaration": "export interface NostroClient { health(): Promise<JsonObject>; openapi(): Promise<OpenApiDocument>; listAccounts(): PageIterable<WatchedAccountJson>; watchAccount(body: WatchAccountBody): Promise<WatchedAccountJson>; unwatchAccount(account: string, params?: UnwatchAccountParams): Promise<void>; listClaimableBalances(params?: ListClaimableBalancesParams): PageIterable<ClaimableBalanceEntry>; listTokens(params?: ListTokensParams): Promise<{ readonly data: TokenRegistrationJson[]; }>; registerToken(body: RegisterTokenBody): Promise<TokenRegistrationJson>; listWalletLimits(params?: ListWalletLimitsParams): Promise<{ readonly data: readonly WalletLimitJson[]; }>; setWalletLimit(body: SetWalletLimitBody): Promise<WalletLimitJson>; removeWalletLimit(params: RemoveWalletLimitParams): Promise<void>; listMovements(params?: ListMovementsParams): PageIterable<MovementJson>; /** `{ movement, allocations, exceptions, journal, refunds, decision }`. */ getMovement(id: string): Promise<MovementDetail>; getMovementSourceRecords(id: string): Promise<readonly SourceRecordJson[]>; explainMovement(id: string): Promise<JsonObject>; replayDecisions(params?: ReplayDecisionsParams): Promise<JsonObject>; listSchedules(params?: ListSchedulesParams): PageIterable<ScheduleJson>; createSchedule(body: CreateScheduleBody): Promise<ScheduleJson>; getSchedule(id: string): Promise<ScheduleJson>; endSchedule(id: string): Promise<ScheduleJson>; listExpectations(params?: ListExpectationsParams): PageIterable<ExpectationJson>; createExpectation(body: CreateExpectationBody): Promise<ExpectationJson>; batchCreateExpectations(body: readonly CreateExpectationBody[]): Promise<BatchCreateResult>; /** `{ expectation, allocations }`; parse either record with `*FromJson`. */ getExpectationByReference(params: GetExpectationByReferenceParams): Promise<ExpectationDetail>; getExpectation(id: string): Promise<ExpectationDetail>; /** Account, memo, amount still owed and a SEP-7 link for an expectation, for an invoice. */ getPaymentRequest(id: string, params: GetPaymentRequestParams): Promise<PaymentRequest>; cancelExpectation(id: string, body: CancelExpectationBody): Promise<ExpectationJson>; amendExpectation(id: string, body: AmendExpectationBody): Promise<ExpectationJson>; listExceptions(params?: ListExceptionsParams): PageIterable<ExceptionJson>; getException(id: string): Promise<ExceptionDetail>; /** A `resolutionJson`-shaped object: movement, allocations, closed, opened, journalEntry, alreadyApplied. */ resolveException(id: string, body: ExceptionDecision): Promise<Resolution>; /** `{ mode, applied, errors, results }` with one result per submitted decision. */ resolveExceptions(body: ResolveExceptionsBody): Promise<BatchResolution>; /** Reverse a live allocation; the payment goes back to manual review. */ reverseAllocation(id: string, body: ReverseAllocationBody): Promise<AllocationJson>; listEvents(params?: PagingParams): PageIterable<JsonObject>; triggerRound(body?: TriggerRoundBody): Promise<Round>; getRound(id: string): Promise<Round>; listWebhookConsumers(): PageIterable<JsonObject>; webhookStatus(consumer: string): Promise<ConsumerStatus>; webhookAttempts(consumer: string, params?: WebhookAttemptsParams): PageIterable<JsonObject>; replayWebhook(consumer: string, body: ReplayWebhookBody): Promise<Rewind>; listJournalEntries(params?: ListJournalEntriesParams): PageIterable<JournalEntryJson>; postManualJournalEntry(body: PostJournalEntryBody): Promise<JournalEntryJson>; reverseManualJournalEntry(id: string, body: ReverseJournalEntryBody): Promise<JournalEntryJson>; exportJournal(params?: JournalCsvParams): Promise<string>; trialBalance(params?: TrialBalanceParams): Promise<TrialBalanceReport>; accountLedger(params: AccountLedgerParams): Promise<AccountLedgerReport>; balanceSheet(params?: BalanceSheetParams): Promise<BalanceSheetReport>; intercompanyReport(params?: IntercompanyParams): Promise<IntercompanyReport>; incomeStatement(params?: IncomeStatementParams): Promise<IncomeStatementReport>; /** Realised gains and open lots for one asset (issue #211). */ gainsReport(params: GainsReportParams): Promise<GainsReport>; /** The tenant's stored chart of accounts and posting rules, or the default (issue #213). */ getChart(): Promise<TenantChart>; moveAccount(body: MoveAccountBody): Promise<MoveAccountResult>; listPeriods(): Promise<readonly JournalPeriodAction[]>; checkPeriod(params: CheckPeriodParams): Promise<PeriodCheckReport>; closePeriod(body: ClosePeriodBody): Promise<ClosePeriodResult>; reopenPeriod(body: ReopenPeriodBody): Promise<ReopenPeriodResult>; agingReport(params?: AgingReportParams): Promise<AgingReportResult>; reportChanges(params: ReportChangesParams): Promise<ReportChangesResult>; listEntities(): Promise<readonly EntityRecord[]>; createEntity(body: CreateEntityBody): Promise<EntityRecord>; listEntityAccounts(id: string): Promise<readonly AccountEntityRecord[]>; assignEntityAccount(id: string, body: AssignEntityAccountBody): Promise<AccountEntityRecord>; listOpenings(params?: ListOpeningsParams): Promise<readonly AccountOpeningRecord[]>; listOperatorKeys(params?: ListOperatorKeysParams): Promise<readonly ApiKeySummaryRecord[]>; createOperatorKey(body: CreateOperatorKeyBody): Promise<ApiKeyCreatedRecord>; revokeOperatorKey(id: string): Promise<ApiKeySummaryRecord>; exportAccounting(format: ExportFormat, body?: ExportAccountingBody): AsyncIterable<Uint8Array>; exportMovementsCsv(params?: MovementsCsvParams): AsyncIterable<Uint8Array>; exportExpectationsCsv(params?: ExpectationsCsvParams): AsyncIterable<Uint8Array>; exportExceptionsCsv(params?: ExceptionsCsvParams): AsyncIterable<Uint8Array>; exportAllocationsCsv(params?: AllocationsCsvParams): AsyncIterable<Uint8Array>; listAuditWrites(params?: ListAuditParams): PageIterable<ApiWriteAuditRecord>; }",
+                "declaration": "export interface NostroClient { health(): Promise<JsonObject>; openapi(): Promise<OpenApiDocument>; listAccounts(): PageIterable<WatchedAccountJson>; watchAccount(body: WatchAccountBody): Promise<WatchedAccountJson>; unwatchAccount(account: string, params?: UnwatchAccountParams): Promise<void>; listClaimableBalances(params?: ListClaimableBalancesParams): PageIterable<ClaimableBalanceEntry>; listTokens(params?: ListTokensParams): Promise<{ readonly data: TokenRegistrationJson[]; }>; registerToken(body: RegisterTokenBody): Promise<TokenRegistrationJson>; listWalletLimits(params?: ListWalletLimitsParams): Promise<{ readonly data: readonly WalletLimitJson[]; }>; setWalletLimit(body: SetWalletLimitBody): Promise<WalletLimitJson>; /** Create or update a wallet balance limit; the same upsert as `setWalletLimit`, sent as POST. */ createWalletLimit(body: SetWalletLimitBody): Promise<WalletLimitJson>; removeWalletLimit(params: RemoveWalletLimitParams): Promise<void>; listMovements(params?: ListMovementsParams): PageIterable<MovementJson>; /** `{ movement, allocations, exceptions, journal, refunds, decision }`. */ getMovement(id: string): Promise<MovementDetail>; getMovementSourceRecords(id: string): Promise<readonly SourceRecordJson[]>; explainMovement(id: string): Promise<JsonObject>; replayDecisions(params?: ReplayDecisionsParams): Promise<JsonObject>; listSchedules(params?: ListSchedulesParams): PageIterable<ScheduleJson>; createSchedule(body: CreateScheduleBody): Promise<ScheduleJson>; getSchedule(id: string): Promise<ScheduleJson>; endSchedule(id: string): Promise<ScheduleJson>; listExpectations(params?: ListExpectationsParams): PageIterable<ExpectationJson>; createExpectation(body: CreateExpectationBody): Promise<ExpectationJson>; batchCreateExpectations(body: readonly CreateExpectationBody[]): Promise<BatchCreateResult>; /** `{ expectation, allocations }`; parse either record with `*FromJson`. */ getExpectationByReference(params: GetExpectationByReferenceParams): Promise<ExpectationDetail>; getExpectation(id: string): Promise<ExpectationDetail>; /** Account, memo, amount still owed and a SEP-7 link for an expectation, for an invoice. */ getPaymentRequest(id: string, params: GetPaymentRequestParams): Promise<PaymentRequest>; cancelExpectation(id: string, body: CancelExpectationBody): Promise<ExpectationJson>; amendExpectation(id: string, body: AmendExpectationBody): Promise<ExpectationJson>; listExceptions(params?: ListExceptionsParams): PageIterable<ExceptionJson>; getException(id: string): Promise<ExceptionDetail>; /** A `resolutionJson`-shaped object: movement, allocations, closed, opened, journalEntry, alreadyApplied. */ resolveException(id: string, body: ExceptionDecision): Promise<Resolution>; /** `{ mode, applied, errors, results }` with one result per submitted decision. */ resolveExceptions(body: ResolveExceptionsBody): Promise<BatchResolution>; /** Reverse a live allocation; the payment goes back to manual review. */ reverseAllocation(id: string, body: ReverseAllocationBody): Promise<AllocationJson>; listEvents(params?: PagingParams): PageIterable<JsonObject>; triggerRound(body?: TriggerRoundBody): Promise<Round>; getRound(id: string): Promise<Round>; listWebhookConsumers(): PageIterable<JsonObject>; webhookStatus(consumer: string): Promise<ConsumerStatus>; webhookAttempts(consumer: string, params?: WebhookAttemptsParams): PageIterable<JsonObject>; replayWebhook(consumer: string, body: ReplayWebhookBody): Promise<Rewind>; listJournalEntries(params?: ListJournalEntriesParams): PageIterable<JournalEntryJson>; postManualJournalEntry(body: PostJournalEntryBody): Promise<JournalEntryJson>; reverseManualJournalEntry(id: string, body: ReverseJournalEntryBody): Promise<JournalEntryJson>; exportJournal(params?: JournalCsvParams): Promise<string>; trialBalance(params?: TrialBalanceParams): Promise<TrialBalanceReport>; accountLedger(params: AccountLedgerParams): Promise<AccountLedgerReport>; balanceSheet(params?: BalanceSheetParams): Promise<BalanceSheetReport>; intercompanyReport(params?: IntercompanyParams): Promise<IntercompanyReport>; incomeStatement(params?: IncomeStatementParams): Promise<IncomeStatementReport>; /** Realised gains and open lots for one asset (issue #211). */ gainsReport(params: GainsReportParams): Promise<GainsReport>; /** The tenant's stored chart of accounts and posting rules, or the default (issue #213). */ getChart(): Promise<TenantChart>; moveAccount(body: MoveAccountBody): Promise<MoveAccountResult>; listPeriods(): Promise<readonly JournalPeriodAction[]>; checkPeriod(params: CheckPeriodParams): Promise<PeriodCheckReport>; closePeriod(body: ClosePeriodBody): Promise<ClosePeriodResult>; reopenPeriod(body: ReopenPeriodBody): Promise<ReopenPeriodResult>; agingReport(params?: AgingReportParams): Promise<AgingReportResult>; reportChanges(params: ReportChangesParams): Promise<ReportChangesResult>; listEntities(): Promise<readonly EntityRecord[]>; createEntity(body: CreateEntityBody): Promise<EntityRecord>; listEntityAccounts(id: string): Promise<readonly AccountEntityRecord[]>; assignEntityAccount(id: string, body: AssignEntityAccountBody): Promise<AccountEntityRecord>; listOpenings(params?: ListOpeningsParams): Promise<readonly AccountOpeningRecord[]>; listOperatorKeys(params?: ListOperatorKeysParams): Promise<readonly ApiKeySummaryRecord[]>; createOperatorKey(body: CreateOperatorKeyBody): Promise<ApiKeyCreatedRecord>; revokeOperatorKey(id: string): Promise<ApiKeySummaryRecord>; exportAccounting(format: ExportFormat, body?: ExportAccountingBody): AsyncIterable<Uint8Array>; exportMovementsCsv(params?: MovementsCsvParams): AsyncIterable<Uint8Array>; exportExpectationsCsv(params?: ExpectationsCsvParams): AsyncIterable<Uint8Array>; exportExceptionsCsv(params?: ExceptionsCsvParams): AsyncIterable<Uint8Array>; exportAllocationsCsv(params?: AllocationsCsvParams): AsyncIterable<Uint8Array>; listAuditWrites(params?: ListAuditParams): PageIterable<ApiWriteAuditRecord>; }",
                 "kind": [
                   "interface"
                 ],
@@ -1124,6 +1124,13 @@
                   "interface"
                 ],
                 "name": "AccountLedgerReport"
+              },
+              {
+                "kind": [
+                  "function"
+                ],
+                "name": "accountMovesFromEntries",
+                "type": "(entries: readonly JournalEntry[]) => Map<string, string>"
               },
               {
                 "declaration": "export interface AccountOpening extends NewAccountOpening { readonly id: string; readonly occurredAt: Date; readonly note: string | null; readonly createdAt: Date; }",
@@ -3136,7 +3143,7 @@
                 "name": "Finding"
               },
               {
-                "declaration": "export type FindingCode = 'disposition_unsupported' | 'allocation_asset' | 'allocation_over_movement' | 'supply_missing_issue' | 'supply_short' | 'muxed_id_duplicate' | 'expectation_status_mismatch' | 'allocation_over_expectation' | 'allocation_account_mismatch' | 'allocation_direction_mismatch' | 'expectation_cancelled_with_allocations' | 'balance_mismatch' | 'journal_unbalanced' | 'journal_posting_sequence' | 'journal_asset' | 'journal_cash_mismatch' | 'journal_stale' | 'manual_entry_touches_cash' | 'accrual_mismatch' | 'event_missing' | 'event_chain_broken';",
+                "declaration": "export type FindingCode = 'disposition_unsupported' | 'allocation_asset' | 'allocation_over_movement' | 'supply_missing_issue' | 'supply_short' | 'muxed_id_duplicate' | 'expectation_status_mismatch' | 'allocation_over_expectation' | 'allocation_account_mismatch' | 'allocation_direction_mismatch' | 'expectation_cancelled_with_allocations' | 'balance_mismatch' | 'opening_mismatch' | 'journal_unbalanced' | 'journal_posting_sequence' | 'journal_asset' | 'journal_cash_mismatch' | 'journal_stale' | 'manual_entry_touches_cash' | 'accrual_mismatch' | 'event_missing' | 'event_chain_broken';",
                 "kind": [
                   "type"
                 ],
@@ -3241,6 +3248,55 @@
                   "interface"
                 ],
                 "name": "GetHealthResult"
+              },
+              {
+                "kind": [
+                  "function"
+                ],
+                "name": "holdings",
+                "type": "(options: HoldingsOptions) => Promise<HoldingsReport>"
+              },
+              {
+                "declaration": "export interface HoldingsAssetTotal { readonly asset: AssetId; readonly decimals: number; readonly quantity: bigint; readonly cost: bigint; readonly price: PriceFraction | null; readonly marketValue: bigint | null; readonly unrealisedGain: bigint | null; readonly unknownCostUnits: bigint; readonly lotQuantity: bigint; readonly lotMismatch: boolean; }",
+                "kind": [
+                  "interface"
+                ],
+                "name": "HoldingsAssetTotal"
+              },
+              {
+                "declaration": "export interface HoldingsGrandTotal { readonly reportingAsset: AssetId; readonly decimals: number; readonly cost: bigint; /** Sum of priced rows; null when no row has a price. */ readonly marketValue: bigint | null; /** Sum of row gains; null when any row has no gain. */ readonly unrealisedGain: bigint | null; readonly complete: boolean; readonly incompleteReasons: readonly string[]; }",
+                "kind": [
+                  "interface"
+                ],
+                "name": "HoldingsGrandTotal"
+              },
+              {
+                "kind": [
+                  "function"
+                ],
+                "name": "holdingsJson",
+                "type": "(report: HoldingsReport) => { asOf: string | null; knownAt: string | null; reportingAsset: AssetId; reportingDecimals: number; method: CostBasisMethod; all: boolean; rows: { entity: string | null; account: string; asset: AssetId; quantity: string; cost: string; price: string | null; marketValue: string | null; unrealisedGain: string | null; unknownCostUnits: string; lotQuantity: string; lotMismatch: boolean; }[]; assetTotals: { asset: AssetId; quantity: string; cost: string; price: string | null; marketValue: string | null; unrealisedGain: string | null; unknownCostUnits: string; lotQuantity: string; lotMismatch: boolean; }[]; grandTotal: { reportingAsset: AssetId; cost: string; marketValue: string | null; unrealisedGain: string | null; complete: boolean; incompleteReasons: readonly string[]; }; }"
+              },
+              {
+                "declaration": "export interface HoldingsOptions { readonly store: Store; readonly tenantId: string; /** Effective-date ceiling (exclusive), as in `trialBalance`. */ readonly asOf?: Date; /** Reproduce the report as it was known at this instant. */ readonly knownAt?: Date; /** Only wallets belonging to this entity. Opening balances inherit their wallet's entity. */ readonly entityId?: string; /** Lot matching method for cost; default fifo. */ readonly method?: CostBasisMethod; /** Closing prices as `<asset>=<decimal>`, in the reporting asset, once per asset. */ readonly prices?: readonly string[]; /** Include rows with a zero journal balance. Default false. */ readonly all?: boolean; /** Reporting asset when there are no stored valuations, or to confirm them. */ readonly reportingAsset?: AssetId; /** Cost of opening balances, keyed by wallet then asset (as in `costBasis`). */ readonly openingCosts?: OpeningCosts; }",
+                "kind": [
+                  "interface"
+                ],
+                "name": "HoldingsOptions"
+              },
+              {
+                "declaration": "export interface HoldingsReport { readonly asOf: Date | null; readonly knownAt: Date | null; readonly reportingAsset: AssetId; readonly reportingDecimals: number; readonly method: CostBasisMethod; readonly all: boolean; readonly rows: readonly HoldingsRow[]; readonly assetTotals: readonly HoldingsAssetTotal[]; readonly grandTotal: HoldingsGrandTotal; }",
+                "kind": [
+                  "interface"
+                ],
+                "name": "HoldingsReport"
+              },
+              {
+                "declaration": "export interface HoldingsRow { /** Entity the wallet belongs to, or null when unassigned. */ readonly entity: string | null; /** Wallet (G...) or the cash account code when the chart has no `{account}` placeholder. */ readonly account: string; readonly asset: AssetId; readonly decimals: number; /** Signed journal balance: debit positive, credit negative. */ readonly quantity: bigint; /** Remaining cost of open lots, in the reporting asset. */ readonly cost: bigint; /** Closing price in the reporting asset per unit, or null when unpriced. */ readonly price: PriceFraction | null; /** Quantity valued at `price`, in the reporting asset, or null when unpriced. */ readonly marketValue: bigint | null; /** Market value minus cost, or null when the amount cannot be computed honestly. */ readonly unrealisedGain: bigint | null; /** Units whose lot cost is unknown. */ readonly unknownCostUnits: bigint; /** Remaining units in the open lots, to compare against `quantity`. */ readonly lotQuantity: bigint; /** True when `lotQuantity` differs from `quantity`. */ readonly lotMismatch: boolean; }",
+                "kind": [
+                  "interface"
+                ],
+                "name": "HoldingsRow"
               },
               {
                 "declaration": "export interface HorizonAccount { readonly id: string; readonly paging_token?: string; /** The ledger the account entry, and so its native balance, last changed in. */ readonly last_modified_ledger: number; readonly subentry_count?: number; readonly num_sponsoring?: number; readonly num_sponsored?: number; readonly sponsor?: string; readonly balances: readonly HorizonBalance[]; }",
@@ -4408,7 +4464,7 @@
                 "type": "(options: MoveAccountOptions) => Promise<MoveAccountResult>"
               },
               {
-                "declaration": "export interface MoveAccountOptions { readonly store: Store; readonly tenantId: string; /** Account code to move balances away from. */ readonly from: string; /** Account code to receive the balances. */ readonly to: string; /** * Optional note included in the entry description. * Defaults to `\"Account migration: {from} → {to}\"`. */ readonly note?: string; /** * When to date the move. Defaults to the current time. * The store will refuse a date that falls inside a closed accounting period. */ readonly effectiveAt?: Date; }",
+                "declaration": "export interface MoveAccountOptions { readonly store: Store; readonly tenantId: string; /** Account code to move balances away from. */ readonly from: string; /** Account code to receive the balances. */ readonly to: string; /** * Optional note included in the entry description. * Defaults to `\"Account migration: {from} → {to}\"`. */ readonly note?: string; /** * When to date the move. Defaults to the current time. * The store will refuse a date that falls inside a closed accounting period. */ readonly effectiveAt?: Date; /** Entity attribution stamped on the reclass lines. */ readonly entityId?: string | null; /** Additional cash account codes from a custom chart of accounts that must not be moved. */ readonly cashAccounts?: readonly string[]; }",
                 "kind": [
                   "interface"
                 ],
@@ -5078,6 +5134,13 @@
                 "kind": [
                   "function"
                 ],
+                "name": "parseHoldingsPrices",
+                "type": "(entries: readonly string[], reportingAsset: AssetId) => ReadonlyMap<AssetId, PriceFraction>"
+              },
+              {
+                "kind": [
+                  "function"
+                ],
                 "name": "parseLatestLedger",
                 "type": "(value: string | null) => number | null"
               },
@@ -5323,7 +5386,7 @@
                 "type": "(tx: StoreTx, expectationId: string, tenantId: string, direction?: Direction, amount?: Money, reference?: string) => Promise<void>"
               },
               {
-                "declaration": "export interface PostingPlanOptions { readonly poolOperation?: boolean; readonly refunds?: readonly RefundLink[]; readonly transfers?: readonly InternalTransferLink[]; readonly chart?: ChartOfAccounts; /** * Ordered posting rules checked before the chart. The first matching rule * wins. Rules never move an existing slot: `planPosting` already keeps each * slot in the account it was first posted to. */ readonly rules?: readonly PostingRule[]; /** * The reference and metadata of the expectations the movement's lines are * tied to, by expectation id, as they are now. `postMovement()` loads them * in its transaction; without them, reference and metadata rules cannot * match. */ readonly expectations?: ReadonlyMap<string, RuleExpectation>; }",
+                "declaration": "export interface PostingPlanOptions { readonly poolOperation?: boolean; readonly refunds?: readonly RefundLink[]; readonly transfers?: readonly InternalTransferLink[]; readonly chart?: ChartOfAccounts; /** * Ordered posting rules checked before the chart. The first matching rule * wins. Rules never move an existing slot: `planPosting` already keeps each * slot in the account it was first posted to. */ readonly rules?: readonly PostingRule[]; /** * The reference and metadata of the expectations the movement's lines are * tied to, by expectation id, as they are now. `postMovement()` loads them * in its transaction; without them, reference and metadata rules cannot * match. */ readonly expectations?: ReadonlyMap<string, RuleExpectation>; /** * Append-only account moves (`from` → `to`) observed for this tenant (#204). * A slot first posted to `from` is followed to its latest destination when * later adjustments are planned. */ readonly accountMoves?: ReadonlyMap<string, string>; /** Entity attribution override for posted lines (e.g. entity-scoped moves). */ readonly entityId?: string | null; }",
                 "kind": [
                   "interface"
                 ],
@@ -5849,6 +5912,13 @@
                   "interface"
                 ],
                 "name": "ReportChangesReport"
+              },
+              {
+                "kind": [
+                  "function"
+                ],
+                "name": "requireTenantId",
+                "type": "(tenantId: unknown) => string"
               },
               {
                 "declaration": "export interface Resolution { readonly status: Exclude<ExceptionStatus, 'open'>; readonly note: string; }",
@@ -6561,7 +6631,7 @@
                   "variable"
                 ],
                 "name": "TENANT_DELETE_ORDER",
-                "type": "readonly [\"journal_lines\", \"journal_entries\", \"journal_period_actions\", \"refund_links\", \"internal_transfer_links\", \"movement_source_records\", \"source_records\", \"movement_valuations\", \"decisions\", \"allocations\", \"exceptions\", \"expectation_reference_index\", \"movements\", \"expectations\", \"schedules\", \"account_entities\", \"entities\", \"account_openings\", \"tenant_charts\", \"events\", \"event_prune_state\", \"webhook_delivery_attempts\", \"webhook_rewinds\", \"webhook_retry_states\", \"webhook_parked_events\", \"cursors\", \"export_batches\", \"exports\", \"accrual_modes\", \"wallet_limits\", \"discovery_rules\", \"ignored_discovered_accounts\", \"sync_state\", \"watched_accounts\", \"api_keys\", \"api_writes\", \"idempotency_keys\"]"
+                "type": "readonly [\"journal_lines\", \"journal_entries\", \"journal_period_actions\", \"refund_links\", \"internal_transfer_links\", \"movement_source_records\", \"source_records\", \"movement_valuations\", \"movement_confirmations\", \"decisions\", \"allocations\", \"exceptions\", \"expectation_reference_index\", \"movements\", \"expectations\", \"schedules\", \"claimable_balances\", \"account_entities\", \"entities\", \"account_openings\", \"tenant_charts\", \"events\", \"event_prune_state\", \"webhook_delivery_attempts\", \"webhook_rewinds\", \"webhook_retry_states\", \"webhook_parked_events\", \"cursors\", \"export_batches\", \"exports\", \"accrual_modes\", \"wallet_limits\", \"discovery_rules\", \"ignored_discovered_accounts\", \"sync_state\", \"watched_accounts\", \"api_keys\", \"api_writes\", \"idempotency_keys\"]"
               },
               {
                 "declaration": "export interface TenantAdminStore extends Store { /** Every tenant present in the store, sorted by `tenantId`. */ listTenants(): Promise<TenantSummary[]>; /** * Delete every row belonging to one tenant in a single transaction, leaving * one audit row (with no payment data) in `tenant_removals`. * * Refuses with `TenantRemovalBlockedError` while the tenant has any watched * accounts or unrevoked API keys (unless `dryRun` is true). */ removeTenant(input: RemoveTenantInput): Promise<TenantRemovalRecord>; }",
