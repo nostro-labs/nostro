@@ -16,6 +16,10 @@ before 1.0, a minor version may change the API.
 - **Loading a dump into SQLite, PostgreSQL or MySQL keeps each movement's origin (#179).** The dump
   carried `origin`, but these stores dropped it on load, so a claimed claimable balance no longer
   led back to the movement that settled it (`findMovementByOriginBalance`).
+- **`MemoryStore.removeTenant()` leaves nothing of the tenant behind.** It kept the tenant's claimable
+  balances, movement confirmations, API write audit rows and accrual mode, and did not count them in
+  the removal record. The tenant-admin conformance suite now checks, for every store, that the
+  removal record counts every tenant table and that nothing of the tenant is left afterwards.
 - **Reports state their units, show whose asset it is, and never drop an account (#210).**
   _Breaking for JSON readers:_ every report amount in the HTTP API and the CLI's `--json` is now an
   exact decimal string with the asset's full precision (`"100.0000000"`, not `"1000000000"`): the

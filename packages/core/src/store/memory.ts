@@ -2840,6 +2840,7 @@ export class MemoryStore extends MemoryReader implements LoadableStore, TenantAd
       dropMapValues('refund_links', draft.refunds)
       dropMapValues('internal_transfer_links', draft.internalTransferLinks)
       dropMapValues('movement_valuations', draft.valuations)
+      dropMapValues('movement_confirmations', draft.confirmations)
       dropMapValues('decisions', draft.decisions)
       dropMapValues('allocations', draft.allocations)
       dropMapValues('exceptions', draft.exceptions)
@@ -2855,6 +2856,8 @@ export class MemoryStore extends MemoryReader implements LoadableStore, TenantAd
       addCount('expectation_reference_index', refIndexCount)
       dropMapByTenantPrefix('__expectation_refs__', draft.expectationRefs)
       delete counts['__expectation_refs__']
+      dropMapByTenantPrefix('__expectation_memos__', draft.expectationMemos)
+      delete counts['__expectation_memos__']
       dropMapByTenantPrefix('__movement_keys__', draft.movementKeys)
       delete counts['__movement_keys__']
 
@@ -2868,6 +2871,7 @@ export class MemoryStore extends MemoryReader implements LoadableStore, TenantAd
       dropMapValues('movements', draft.movements)
       dropMapValues('expectations', draft.expectations)
       dropMapValues('schedules', draft.schedules)
+      dropMapValues('claimable_balances', draft.claimables)
       dropMapValues('account_entities', draft.accountEntities)
       dropMapValues('entities', draft.entities)
       dropMapValues('account_openings', draft.accountOpenings)
@@ -2893,13 +2897,16 @@ export class MemoryStore extends MemoryReader implements LoadableStore, TenantAd
       }
       addCount('export_batches', batchCount)
       addCount('exports', 0)
-      addCount('accrual_modes', 0)
+      addCount('accrual_modes', draft.accrualModes.delete(tenantId) ? 1 : 0)
       dropMapValues('wallet_limits', draft.walletLimits)
       dropMapValues('discovery_rules', draft.discoveryRules)
       dropMapByTenantPrefix('ignored_discovered_accounts', draft.ignoredDiscovered)
       dropMapValues('sync_state', draft.syncState)
       dropMapValues('watched_accounts', draft.watched)
       dropMapValues('api_keys', draft.apiKeys)
+      const keptWrites = draft.apiWrites.filter((w) => w.tenantId !== tenantId)
+      addCount('api_writes', draft.apiWrites.length - keptWrites.length)
+      draft.apiWrites.splice(0, draft.apiWrites.length, ...keptWrites)
       dropMapValues('idempotency_keys', draft.idempotencyKeys)
 
       const now = this.now()

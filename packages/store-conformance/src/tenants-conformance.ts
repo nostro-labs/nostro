@@ -2,16 +2,20 @@
  * Conformance tests for `TenantAdminStore`.
  *
  * Verifies listing tenants, dry-run previews, active-resource refusal, and
- * removing one tenant while leaving every record of another tenant intact.
+ * removing one tenant, with no row left in any tenant table, while leaving
+ * every record of another tenant intact.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { TenantAdminStore } from '@nostro-labs/nostro'
-import { Money, NATIVE, TenantRemovalBlockedError, eventCursorKey } from '@nostro-labs/nostro'
+import { Money, NATIVE, TENANT_DELETE_ORDER, TenantRemovalBlockedError, eventCursorKey } from '@nostro-labs/nostro'
 import type { ConformanceOptions } from './contract.js'
 import { assertContractVersion } from './contract.js'
 
 const ACCT_A = `G${'A'.repeat(55)}`
 const ACCT_B = `G${'B'.repeat(55)}`
+const SPONSOR = `G${'C'.repeat(55)}`
+const DISCOVERED = `G${'D'.repeat(55)}`
+const BALANCE_ID = '00000000'.padEnd(72, 'a')
 const DIGEST_A = 'a'.repeat(64)
 const DIGEST_B = 'b'.repeat(64)
 
@@ -110,7 +114,38 @@ async function seedTenant(store: TenantAdminStore, tenantId: string, account: st
       lastErrorAt: null,
     }),
   )
+  await store.transaction(async (tx) => {
+    await tx.addDiscoveryRule({ tenantId, sponsor: SPONSOR, maxAccounts: 5 })
+    // Found through the sponsor, then dropped by hand, so it is remembered as ignored.
+    await tx.addWatchedAccount({ tenantId, account: DISCOVERED, source: 'discovered', addedAt: new Date('2026-10-02T00:00:00Z') })
+    await tx.removeWatchedAccount(tenantId, DISCOVERED)
+    await tx.setWalletLimit({ tenantId, account, asset: NATIVE, maxAmount: Money.parse('50', NATIVE) })
+    await tx.upsertClaimableBalance({
+      tenantId, network: 'testnet', account, balanceId: BALANCE_ID, asset: NATIVE, amount: Money.parse('2', NATIVE),
+    })
+    await tx.recordMovementConfirmation({
+      tenantId, movementId: movement.id, status: 'confirmed', horizon: 'horizon-2.example', checkedAt: new Date('2026-10-03T00:00:00Z'),
+    })
+    await tx.accrualSetMode(tenantId, true)
+    await tx.insertApiWrite({
+      requestId: `req-${tenantId}`, phase: 'started', tenantId, occurredAt: new Date('2026-10-03T00:00:00Z'), keyId: apiKey.id,
+      keyLabel: apiKey.label, method: 'POST', operationId: 'createExpectation', subjectId: null, bodySha256: null,
+      statusCode: null, problemCode: null,
+    })
+  })
   return { movement, expectation, apiKey }
+}
+
+/** Settings and side records `seedTenant` wrote, as the tenant reads them back. */
+async function settingsOf(store: TenantAdminStore, tenantId: string) {
+  return {
+    discoveryRules: await store.listDiscoveryRules(tenantId),
+    ignored: await store.listIgnoredDiscoveredAccounts(tenantId),
+    walletLimits: await store.listWalletLimits({ tenantId }),
+    claimables: await store.listClaimableBalances({ tenantId }),
+    confirmations: await store.listMovementConfirmations({ tenantId }),
+    accrual: await store.accrualGetMode(tenantId),
+  }
 }
 
 export function describeTenantAdminConformance(
@@ -206,7 +241,10 @@ export function describeTenantAdminConformance(
         watched: await store.listWatchedAccounts('staying'),
         keys: await store.listApiKeys('staying'),
         sync: await store.listSyncState('staying'),
+        settings: await settingsOf(store, 'staying'),
       }
+      expect(beforeStaying.settings.claimables).toHaveLength(1)
+      expect(beforeStaying.settings.confirmations).toHaveLength(1)
 
       const removed = await store.removeTenant({
         tenantId: 'leaving',
@@ -225,6 +263,15 @@ export function describeTenantAdminConformance(
       expect(removed.counts.api_keys).toBe(1)
       expect(removed.counts.movement_source_records).toBe(1)
       expect(removed.counts.source_records).toBe(1)
+      expect(removed.counts.discovery_rules).toBe(1)
+      expect(removed.counts.ignored_discovered_accounts).toBe(1)
+      expect(removed.counts.wallet_limits).toBe(1)
+      expect(removed.counts.claimable_balances).toBe(1)
+      expect(removed.counts.movement_confirmations).toBe(1)
+      expect(removed.counts.accrual_modes).toBe(1)
+      expect(removed.counts.api_writes).toBe(1)
+      // The audit row accounts for every table that holds tenant rows.
+      expect(Object.keys(removed.counts).sort()).toEqual([...TENANT_DELETE_ORDER].sort())
 
       // Leaving tenant is completely gone.
       expect((await store.listTenants()).map((t) => t.tenantId)).toEqual(['staying'])
@@ -239,6 +286,13 @@ export function describeTenantAdminConformance(
       expect(await store.listWatchedAccounts('leaving')).toEqual([])
       expect(await store.listSyncState('leaving')).toEqual([])
       expect(await store.getCursor(eventCursorKey('leaving', 'hook-1'))).toBeNull()
+      expect(await settingsOf(store, 'leaving')).toEqual({
+        discoveryRules: [], ignored: [], walletLimits: [], claimables: [], confirmations: [], accrual: false,
+      })
+      // Removing it again would find no row in any tenant table.
+      const left = await store.removeTenant({ tenantId: 'leaving', actor: 'op', reason: 'check', dryRun: true })
+      expect(Object.keys(left.counts).sort()).toEqual([...TENANT_DELETE_ORDER].sort())
+      expect(Object.entries(left.counts).filter(([, n]) => n !== 0)).toEqual([])
 
       // Staying tenant is byte-for-byte unchanged.
       expect(await store.listMovements({ tenantId: 'staying' })).toEqual(beforeStaying.movements)
@@ -251,6 +305,7 @@ export function describeTenantAdminConformance(
       expect(await store.listWatchedAccounts('staying')).toEqual(beforeStaying.watched)
       expect(await store.listApiKeys('staying')).toEqual(beforeStaying.keys)
       expect(await store.listSyncState('staying')).toEqual(beforeStaying.sync)
+      expect(await settingsOf(store, 'staying')).toEqual(beforeStaying.settings)
       expect((await store.getMovement('staying', staying.movement.id))?.id).toBe(staying.movement.id)
     })
   })
