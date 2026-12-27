@@ -96,3 +96,22 @@ describe('matchingReport', () => {
     expect((await matchingReport({ store, tenantId: T, from: day(20) })).buckets).toEqual({})
   })
 })
+
+describe('matchingReport and internal transfers', () => {
+  it('leaves out money moved between the tenant\'s own accounts', async () => {
+    const store = await books()
+    const OTHER = `G${'B'.repeat(55)}`
+    const txHash = 'f'.repeat(64)
+    await store.transaction((tx) => tx.insertMovements([
+      movement({ direction: 'debit', amount: usdc('5'), counterparty: OTHER, txHash, occurredAt: day(6) }),
+      movement({ account: OTHER, direction: 'credit', amount: usdc('5'), counterparty: ACCOUNT, txHash, occurredAt: day(6) }),
+    ]))
+    await reconcile({ store, tenantId: T })
+    expect(await store.listInternalTransferLinks({ tenantId: T })).toHaveLength(1)
+    // The same buckets as without the transfer.
+    expect((await matchingReport({ store, tenantId: T })).buckets).toEqual({
+      [`credit:${USDC}`]: { payments: 3, automatic: 1, manual: 2, ignored: 0, open: 0 },
+      'debit:native': { payments: 1, automatic: 0, manual: 1, ignored: 0, open: 0 },
+    })
+  })
+})

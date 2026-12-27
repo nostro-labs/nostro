@@ -48,10 +48,26 @@ export function classify(movement: Movement): keyof Omit<MatchingBucket, 'paymen
   }
 }
 
+/** How many movement ids one internal-transfer link query names. */
+const LINK_BATCH = 200
+
+/** Movements reconcile linked as an internal transfer between the tenant's own accounts. */
+async function internalTransferIds(store: Store, tenantId: string, movements: readonly Movement[]): Promise<Set<string>> {
+  const ids = movements.filter((m) => m.kind === 'transfer').map((m) => m.id)
+  const linked = new Set<string>()
+  for (let i = 0; i < ids.length; i += LINK_BATCH) {
+    for (const link of await store.listInternalTransferLinks({ tenantId, movementIds: ids.slice(i, i + LINK_BATCH) })) {
+      for (const id of link.movementIds) linked.add(id)
+    }
+  }
+  return linked
+}
+
 /**
  * Reports settlement outcomes by direction and asset for the period, using
  * the movement's occurredAt (from inclusive, to exclusive). Fees and internal
- * transfers stay out of the rates (issue #202).
+ * transfers (both legs of an `InternalTransferLink`, docs/matching.md) stay out of
+ * the rates (issue #202): neither is a payment to match.
  */
 export async function matchingReport(params: MatchingReportParams): Promise<MatchingReport> {
   const movements = await params.store.listMovements({
@@ -59,10 +75,11 @@ export async function matchingReport(params: MatchingReportParams): Promise<Matc
     ...(params.from ? { occurredFrom: params.from } : {}),
     ...(params.to ? { occurredBefore: params.to } : {}),
   })
+  const internal = await internalTransferIds(params.store, params.tenantId, movements)
 
   const buckets: Record<string, MatchingBucket> = {}
   for (const movement of movements) {
-    if (movement.kind === 'fee') continue
+    if (movement.kind === 'fee' || internal.has(movement.id)) continue
     const key = `${movement.direction}:${movement.amount.asset}`
     const bucket = bucketFor(buckets, key)
     bucket.payments += 1

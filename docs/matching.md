@@ -378,6 +378,8 @@ note, records an `internal_transfer` decision on each movement, and posts the jo
 - **Pairing an existing queue:** `pairInternalTransfers({ store, tenantId, limit })` (or
   `nostro reconcile --pair-transfers`) pairs transfers that already have an open exception, without
   touching any movement that has an allocation, a refund link, or a decision by a person.
+- **Not a payment:** `matchingReport()` leaves both legs of a link out of its counts, as it does
+  fees, so moving money between your own accounts never shows as an ignored payment.
 
 ## Decisions and replay
 
