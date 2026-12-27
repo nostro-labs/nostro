@@ -116,6 +116,13 @@ describe('MysqlStore connection strings', () => {
     })
   })
 
+  it('opens TLS for ssl=true, checking the certificate and the host it names', () => {
+    expect(resolved('ssl=true').ssl).toEqual({ rejectUnauthorized: true, verifyIdentity: true })
+    expect(resolved('ssl=1').ssl).toEqual({ rejectUnauthorized: true, verifyIdentity: true })
+    expect(resolved('ssl=false').ssl).toBe(false)
+    expect(resolved('ssl=0').ssl).toBe(false)
+  })
+
   it('refuses a boolean option that is not true, false, 1 or 0, without echoing the password', () => {
     for (const query of ['multipleStatements=no', 'allowPublicKeyRetrieval=yes', 'compress=', 'insecureAuth=TRUE', 'ssl=on']) {
       const message = refusal(query)

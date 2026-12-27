@@ -97,6 +97,8 @@ connection, because anyone on the network path could substitute their own key an
 password. Choose one, as query parameters on the connection string:
 
 - **TLS** (recommended): `mysql://user:password@host/nostro?ssl=true`. The server's certificate must
-  be trusted by Node.
+  be trusted by Node (add a private CA with `NODE_EXTRA_CA_CERTS`) and must name the host in the URL.
+  Use a host name: for an IP address the driver checks the certificate against `localhost`. For other
+  TLS settings, such as a client certificate, pass a mysql2 `pool` with your own `ssl` options.
 - **A trusted local link only**, such as a test database on 127.0.0.1:
   `mysql://user:password@127.0.0.1/nostro?allowPublicKeyRetrieval=true`.

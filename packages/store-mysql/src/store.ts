@@ -294,6 +294,8 @@ function parseConnectionString(url: string): ParsedUrl {
   for (const [key, value] of parsed.searchParams) {
     config[key] = BOOLEAN_OPTIONS.has(key) ? booleanOption(key, value) : key === 'pipelining' ? pipeliningOption(value) : value
   }
+  // mysql2 takes TLS settings as an object, not as true. Check the certificate and the host it names.
+  if (config.ssl === true) config.ssl = { rejectUnauthorized: true, verifyIdentity: true }
   for (const key of FIXED_FLAGS) {
     if (config[key] === CONNECTION_FLAGS[key]) continue
     if (key === 'multipleStatements') {
