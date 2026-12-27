@@ -160,6 +160,8 @@ export type DumpRecord =
 
 export interface LoadSummary {
   readonly tenantId: string
+  /** The dump's format version, from its header. A version 1 dump has none of the kinds version 2 added. */
+  readonly version: number
   readonly counts: Readonly<Record<string, number>>
   readonly omittedApiKeys: number
 }
@@ -913,7 +915,7 @@ export async function loadTenant(options: LoadTenantOptions): Promise<LoadSummar
   }
 
   const loadedCounts = await store.loadRecords(tenantId, recordStream())
-  return { tenantId, counts: loadedCounts, omittedApiKeys }
+  return { tenantId, version: header.version, counts: loadedCounts, omittedApiKeys }
 }
 
 /** True for an outbox consumer's cursor, whose value is an event seq that a load renumbers. */

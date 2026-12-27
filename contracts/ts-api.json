@@ -4224,7 +4224,7 @@
                 "name": "LoadableStore"
               },
               {
-                "declaration": "export interface LoadSummary { readonly tenantId: string; readonly counts: Readonly<Record<string, number>>; readonly omittedApiKeys: number; }",
+                "declaration": "export interface LoadSummary { readonly tenantId: string; /** The dump's format version, from its header. A version 1 dump has none of the kinds version 2 added. */ readonly version: number; readonly counts: Readonly<Record<string, number>>; readonly omittedApiKeys: number; }",
                 "kind": [
                   "interface"
                 ],

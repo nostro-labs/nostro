@@ -11,8 +11,9 @@ before 1.0, a minor version may change the API.
   `discovery_rule`, `ignored_discovered_account`, `wallet_limit`, `claimable_balance` and
   `movement_confirmation`, loaded by every store. A load refuses a confirmation whose movement is not
   in the dump, and a target tenant that already has any of these rows. Version 1 dumps still load,
-  with these sections empty. An ignored account's removal time is not carried: the target records the
-  load time.
+  with these sections empty; `nostro load` then says on stderr that the dump carried none of them,
+  and `loadTenant()` returns the dump's `version` in its summary. An ignored account's removal time
+  is not carried: the target records the load time.
 - **Loading a dump into SQLite, PostgreSQL or MySQL keeps each movement's origin (#179).** The dump
   carried `origin`, but these stores dropped it on load, so a claimed claimable balance no longer
   led back to the movement that settled it (`findMovementByOriginBalance`).

@@ -1,6 +1,6 @@
 import { existsSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import Database from 'better-sqlite3'
 import pg from 'pg'
 import { describe, expect, it } from 'vitest'
@@ -199,6 +199,34 @@ describe('nostro migrate', () => {
       expect(JSON.parse(before.stdout), command.join(' ')).toHaveLength(1)
       expect(after.stdout, command.join(' ')).toBe(before.stdout)
     }
+  })
+
+  it('says when a version 1 dump could not have carried discovery, limits, balances or confirmations', async () => {
+    const srcCwd = await migrated()
+    await nostro(srcCwd, ['expect', 'INV-OLD', '--account', A, '--amount', '5', '--tenant', 'acme'])
+    const dumped = await nostro(srcCwd, ['dump', '--tenant', 'acme'])
+    expect(dumped.code).toBe(0)
+    // The same records as a nostro from before dump format 2 would have written them.
+    const lines = dumped.stdout.trimEnd().split('\n')
+    const header = { ...(JSON.parse(lines[0]!) as Record<string, unknown>), version: 1 }
+    const body = [JSON.stringify(header), ...lines.slice(1, -1)].map((line) => `${line}\n`).join('')
+    const footer = { ...(JSON.parse(lines.at(-1)!) as Record<string, unknown>), sha256: createHash('sha256').update(body, 'utf8').digest('hex') }
+    const dstCwd = await migrated()
+    writeFileSync(join(dstCwd, 'old.ndjson'), `${body}${JSON.stringify(footer)}\n`)
+
+    const old = await nostro(dstCwd, ['load', 'old.ndjson', '--json'])
+    expect(old.code, old.stderr).toBe(0)
+    expect(JSON.parse(old.stdout)).toMatchObject({ tenantId: 'acme', version: 1 })
+    expect(old.stderr).toBe(
+      'nostro: old.ndjson is a version 1 dump; it carried no discovery rules, ignored accounts, wallet limits, claimable balances or confirmations.\n',
+    )
+    expect((await nostro(dstCwd, ['expectations', '--tenant', 'acme', '--json'])).stdout).toContain('INV-OLD')
+
+    const freshCwd = await migrated()
+    writeFileSync(join(freshCwd, 'new.ndjson'), dumped.stdout)
+    const current = await nostro(freshCwd, ['load', 'new.ndjson'])
+    expect(current.code, current.stderr).toBe(0)
+    expect(current.stderr).toBe('')
   })
 
   it('dumps to stdout, loads with --json, and refuses to load the same tenant twice', async () => {

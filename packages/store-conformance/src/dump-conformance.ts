@@ -280,7 +280,7 @@ export function describeDumpLoadConformance(
         tx.insertExpectation({ tenantId: OTHER_TENANT, reference: 'INV-1', account: ACCOUNT, amount: usdc('1') }),
       )
       const summary = await loadTenant({ store: dst, source: first })
-      expect(summary).toMatchObject({ tenantId: T, omittedApiKeys: 1 })
+      expect(summary).toMatchObject({ tenantId: T, version: DUMP_FORMAT_VERSION, omittedApiKeys: 1 })
       expect(await dst.listApiKeys(T)).toEqual([])
 
       const second = await collect(dumpTenant({ store: dst, tenantId: T, pageSize: 2 }))
@@ -423,6 +423,7 @@ export function describeDumpLoadConformance(
 
       const dst = await open()
       const summary = await loadTenant({ store: dst, source: old })
+      expect(summary.version).toBe(1)
       for (const kind of SINCE_VERSION_2) expect(summary.counts[kind], kind).toBeUndefined()
       expect((await dst.listMovements({ tenantId: T })).map((m) => m.id)).toEqual((await src.listMovements({ tenantId: T })).map((m) => m.id))
       expect((await doctor({ store: dst, tenantId: T })).findings).toEqual((await doctor({ store: src, tenantId: T })).findings)
