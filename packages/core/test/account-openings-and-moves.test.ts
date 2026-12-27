@@ -44,7 +44,7 @@ function movement(over: Partial<Movement> = {}): Movement {
     operationId: '1',
     occurredAt: new Date('2026-10-05T12:00:00Z'),
     enrichment: 'complete',
-    disposition: 'pending',
+    disposition: 'exception',
     ignoredReason: null,
     createdAt: new Date('2026-10-05T12:00:00Z'),
     ...over,
