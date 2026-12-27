@@ -38,5 +38,6 @@ describe('redact', () => {
     expect(redact('postgres://nostro@db.example/books')).toBe('postgres://nostro@db.example/books')
     expect(redact('postgres://nostro:s3cret@[db/books')).toBe('postgres://***@[db/books')
     expect(redact('mysql://nostro:s3cret@db.example:3306/books')).toBe('mysql://nostro:***@db.example:3306/books')
+    expect(redact('mysql://nostro:s3/cr@et@db.example:notaport/books')).toBe('mysql://***@db.example:notaport/books')
   })
 })

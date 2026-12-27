@@ -30,7 +30,8 @@ export function redact(url: string): string {
     if (u.password !== '') u.password = '***'
     return u.toString()
   } catch {
-    return url.replace(/\/\/[^@/]*@/, '//***@')
+    // Up to the last @, since an unparseable password may itself hold / or @.
+    return url.replace(/\/\/.*@/, '//***@')
   }
 }
 

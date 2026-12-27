@@ -252,7 +252,8 @@ function parseConnectionString(url: string): ParsedUrl {
   try {
     parsed = new URL(url)
   } catch {
-    throw new Error(`Invalid MySQL connection string ${JSON.stringify(url)}.`)
+    // Not echoed: the string carries the password.
+    throw new Error('Invalid MySQL connection string (expected mysql://user:password@host:port/database).')
   }
   const database = decodeURIComponent(parsed.pathname.replace(/^\//, ''))
   const config: Record<string, unknown> = {

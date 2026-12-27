@@ -64,6 +64,19 @@ afterAll(async () => {
   await admin.end()
 }, 300_000)
 
+describe('MysqlStore connection strings', () => {
+  it('does not echo a connection string it cannot parse, since it carries the password', () => {
+    let message = ''
+    try {
+      new MysqlStore({ connectionString: 'mysql://nostro:s3cret-pass@db.example:notaport/books' })
+    } catch (err) {
+      message = (err as Error).message
+    }
+    expect(message).toMatch(/Invalid MySQL connection string/)
+    expect(message).not.toContain('s3cret-pass')
+  })
+})
+
 if (admin === undefined) {
   describe.skip('MysqlStore (set NOSTRO_TEST_MYSQL_DATABASE_URL to run)', () => {
     it('conformance', () => {})
