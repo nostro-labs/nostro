@@ -836,6 +836,7 @@ export function buildOpenApi() {
                     to: { type: 'string', description: 'Destination account code.' },
                     note: { type: 'string', description: 'Entry description.' },
                     effectiveAt: { type: 'string', format: 'date-time', description: 'Date the entry is posted; defaults to now.' },
+                    entityId: { type: 'string', minLength: 1, maxLength: 256, description: 'Entity recorded on both lines of each reclass entry.' },
                   },
                 },
               },

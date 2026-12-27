@@ -174,7 +174,6 @@ export interface PostJournalEntryBody {
   readonly reason: string
   readonly note?: string
   readonly postedBy?: string
-  readonly movementId?: string
   readonly effectiveAt?: string
   readonly lines: readonly {
     readonly account: string

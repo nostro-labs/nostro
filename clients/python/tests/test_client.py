@@ -209,6 +209,17 @@ def test_export_journal_returns_csv_text():
     assert opener.requests[0].get_header("Accept") == "text/csv"
 
 
+def test_export_journal_sends_reporting_currency_options():
+    opener = FakeOpener(FakeResponse(b"sequence\r\n", content_type="text/csv"))
+    client = Client("http://example.test", API_KEY, opener=opener)
+    client.export_journal(
+        inReportingCurrency=True, reportingAsset="USD", price=["native=0.1", "EURC:GA=1.1"], dimension=["project"]
+    )
+    url = opener.requests[0].full_url
+    assert "inReportingCurrency=true" in url and "reportingAsset=USD" in url
+    assert "price=native%3D0.1" in url and "price=EURC%3AGA%3D1.1" in url and "dimension=project" in url
+
+
 def test_every_openapi_operation_id_has_a_client_method():
     """Hand-written methods must cover the server's whole operation surface."""
     root = Path(__file__).resolve().parents[3]

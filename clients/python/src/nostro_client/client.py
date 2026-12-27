@@ -1043,11 +1043,34 @@ class Client:
         )
 
     def export_journal(
-        self, *, from_: str | None = None, to_: str | None = None, entityId: str | None = None
+        self,
+        *,
+        from_: str | None = None,
+        to_: str | None = None,
+        entityId: str | None = None,
+        dimension: list[str] | None = None,
+        inReportingCurrency: bool | None = None,
+        reportingAsset: str | None = None,
+        price: list[str] | None = None,
     ) -> str:
-        """GET /v1/journal.csv -- the journal as RFC 4180 CSV text."""
+        """GET /v1/journal.csv -- the journal as RFC 4180 CSV text.
+
+        ``inReportingCurrency=True`` needs ``reportingAsset``; each ``price`` is
+        ``ASSET=decimal`` for entries with no movement.
+        """
         return self._request(
-            "GET", "/v1/journal.csv", params={"from": from_, "to": to_, "entityId": entityId}, raw=True
+            "GET",
+            "/v1/journal.csv",
+            params={
+                "from": from_,
+                "to": to_,
+                "entityId": entityId,
+                "dimension": dimension,
+                "inReportingCurrency": inReportingCurrency,
+                "reportingAsset": reportingAsset,
+                "price": price,
+            },
+            raw=True,
         )
 
     # ---- reports and chart -------------------------------------------------

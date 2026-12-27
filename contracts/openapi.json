@@ -6914,6 +6914,12 @@
                       "format": "date-time",
                       "type": "string"
                     },
+                    "entityId": {
+                      "description": "Entity recorded on both lines of each reclass entry.",
+                      "maxLength": 256,
+                      "minLength": 1,
+                      "type": "string"
+                    },
                     "from": {
                       "description": "Source account code.",
                       "type": "string"
