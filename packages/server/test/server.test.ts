@@ -1127,6 +1127,16 @@ describe('client-triggered rounds (issue #97)', () => {
     expect((await app.inject({ method: 'POST', url: '/v1/rounds', headers: auth() })).statusCode).toBe(202)
     expect((await app.inject({ method: 'POST', url: '/v1/rounds', headers: auth(), payload: { account: 'nope' } })).statusCode).toBe(400)
 
+    // A round for one account needs that account on this tenant's watch list.
+    const unwatched = await app.inject({ method: 'POST', url: '/v1/rounds', headers: auth(), payload: { account: A } })
+    expect(unwatched.statusCode).toBe(404)
+    await store.transaction((tx) => tx.addWatchedAccount({ tenantId: 'other', account: A, source: 'api', addedAt: new Date() }))
+    expect((await app.inject({ method: 'POST', url: '/v1/rounds', headers: auth(), payload: { account: A } })).statusCode).toBe(404)
+    await store.transaction((tx) => tx.addWatchedAccount({ tenantId: 'acme', account: A, source: 'api', addedAt: new Date() }))
+    const watched = await app.inject({ method: 'POST', url: '/v1/rounds', headers: auth(), payload: { account: A } })
+    expect(watched.statusCode).toBe(202)
+    expect(watched.json().account).toBe(A)
+
     const getRes = await app.inject({ method: 'GET', url: '/v1/rounds/round-123', headers: auth() })
     expect(getRes.statusCode).toBe(200)
     expect(getRes.json()).toMatchObject({ id: 'round-123', state: 'queued' })

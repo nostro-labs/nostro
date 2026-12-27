@@ -511,7 +511,8 @@ async function syncRound(
 ): Promise<RoundSummary> {
   const id = plan.id
   const watched = (await store.listWatchedAccounts(id)).map((w) => w.account)
-  const accounts = targetAccount ? [targetAccount] : watched
+  // A targeted round never reaches past the tenant's watch list.
+  const accounts = targetAccount ? watched.filter((a) => a === targetAccount) : watched
   const streams = accounts.length === 0 ? [] : await syncAll({ store, tenantId: id, accounts, sources: [...sources], sourceRecords: keepSourceRecords })
   if (streams.length > 0) await recordSync(store, id, net, streams)
   for (const account of accounts) {
