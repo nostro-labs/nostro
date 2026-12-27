@@ -271,8 +271,10 @@ function decideSingleMemo(
     const why =
       top.score < threshold
         ? `the best candidate scored ${round(top.score)}, below the ${threshold} threshold`
-        : `${top.candidate.expectation.reference} and ${second!.candidate.expectation.reference} ` +
-          `scored within ${margin} of each other`
+        : second === undefined
+          ? `${top.candidate.expectation.reference}, the only candidate, scored ${round(top.score)}, less than the ${margin} margin`
+          : `${top.candidate.expectation.reference} and ${second.candidate.expectation.reference} ` +
+            `scored within ${margin} of each other`
     return {
       outcome: 'exception',
       code: 'AMBIGUOUS_MATCH',

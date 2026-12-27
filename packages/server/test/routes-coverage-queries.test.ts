@@ -110,6 +110,14 @@ describe('GET /v1/decisions/replay with options', () => {
   }, 30_000)
 })
 
+describe('GET /v1/decisions/replay with a wide margin', () => {
+  it('replays a lone candidate the margin does not clear as an exception, not a 500', async () => {
+    const { get } = await seeded()
+    const wide = await get('/v1/decisions/replay?margin=1')
+    expect(wide.replayed).toBeGreaterThan(0)
+  }, 30_000)
+})
+
 describe('expectation and exception reads', () => {
   it('filters expectations by direction and due date', async () => {
     const { get } = await seeded()

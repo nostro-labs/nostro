@@ -318,6 +318,13 @@ describe('decide: not confident enough', () => {
     expect((d.evidence as { candidates: { expectationId: string }[] }).candidates[0]!.expectationId).toBe(e.id)
   })
 
+  it('raises a lone candidate that clears the threshold but not a wider margin as ambiguous', () => {
+    const e = expectation({ payers: [PAYER] })
+    const d = exception(decide(movement(), [candidate(e)], { margin: 0.9 }))
+    expect(d).toMatchObject({ code: 'AMBIGUOUS_MATCH', expectationId: null })
+    expect(d.detail).toBe(`Not confident enough to match: ${e.reference}, the only candidate, scored 0.76, less than the 0.9 margin.`)
+  })
+
   it('settles on amount when the caller lowers the threshold deliberately', () => {
     const e = expectation()
     expect(allocation(decide(movement(), [candidate(e)], { threshold: 0.5 })).strategy).toBe('exact_amount')
