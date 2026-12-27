@@ -222,6 +222,8 @@ export interface ExportAccountingBody {
   readonly to?: string
   readonly entityId?: string
   readonly account?: string
+  /** ofx only: the wallet's network; every network when left out. */
+  readonly network?: string
   readonly asset?: string
   readonly currency?: string
   readonly ledger?: string

@@ -10591,6 +10591,12 @@
                       "minLength": 1,
                       "type": "string"
                     },
+                    "network": {
+                      "description": "ofx only: the network of the wallet; all networks when left out.",
+                      "maxLength": 64,
+                      "minLength": 1,
+                      "type": "string"
+                    },
                     "to": {
                       "format": "date-time",
                       "type": "string"
