@@ -13,6 +13,9 @@
  * - Unknown event names are skipped; a *known* event with an unreadable value
  *   fails closed so a partial replay cannot silently drop money.
  * - No more than 25 tokens: at most 5 contracts per filter and 5 filters.
+ * - `limit` caps the movements in a page, but the two sides of a transfer to
+ *   oneself always travel together, so such a page can hold one more. The
+ *   cursor stops at the last event read, never past one the page left out.
  */
 
 import type { NewMovement } from '../../model/index.js'
@@ -155,9 +158,15 @@ export class RpcTokenEventsSource {
     })
 
     const movements: NewMovement[] = []
+    // The last event that was ingested or deliberately skipped. The cursor
+    // never moves past an event the page left out.
     let lastEventId: string | null = null
+    let stoppedShort = false
     for (const event of response.events) {
-      if (movements.length >= request.limit) break
+      if (movements.length >= request.limit) {
+        stoppedShort = true
+        break
+      }
       const token = this.byId.get(event.contractId)
       if (token === undefined) {
         lastEventId = event.id
@@ -203,20 +212,28 @@ export class RpcTokenEventsSource {
       }
       const produced = normalizeTokenEvents([raw], ctx)
       // Keep a transfer's debit and credit together: never persist one side.
-      if (movements.length + produced.length > request.limit) break
+      // A transfer to oneself that alone exceeds the limit still goes into an
+      // empty page whole, or the cursor could never move past it.
+      if (movements.length > 0 && movements.length + produced.length > request.limit) {
+        stoppedShort = true
+        break
+      }
       movements.push(...produced)
       lastEventId = event.id
     }
 
     movements.sort((a, b) => a.externalId.localeCompare(b.externalId))
-    const lastCursor = lastEventId ?? response.cursor
+    // RPC's own cursor covers the whole page, so it is used only when every
+    // event in the page was read.
+    const lastCursor = stoppedShort ? (lastEventId ?? request.cursor) : (lastEventId ?? response.cursor)
     const processedLedger = lastCursor === null ? null : ledgerOfEventId(lastCursor)
     const tip = response.latestLedger ?? health.latestLedger
 
     return {
       movements,
       cursor: lastCursor,
-      caughtUp: processedLedger !== null && processedLedger >= tip,
+      // A page cut short, or a full page from RPC, may have more events at the tip.
+      caughtUp: !stoppedShort && response.events.length < request.limit && processedLedger !== null && processedLedger >= tip,
     }
   }
 }

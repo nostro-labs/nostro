@@ -306,3 +306,71 @@ describe('RpcTokenEventsSource.pull', () => {
     await expect(pull(source(new ScriptedRpc({ events: [rpcEvent(150, 1, topic)] })))).rejects.toThrow(message)
   })
 })
+
+// ─── The cursor never passes an event that was not ingested ─────────────────
+
+/** Pages like RPC: at most `limit` events after the cursor, and a cursor at the last one returned. */
+class PagedRpc implements StellarRpcLike {
+  constructor(
+    private readonly events: readonly RpcEvent[],
+    private readonly tip: number,
+  ) {}
+  async getHealth(): Promise<GetHealthResult> {
+    return { status: 'healthy', latestLedger: this.tip, oldestLedger: 10, ledgerRetentionWindow: 190 }
+  }
+  async getEvents(params: GetEventsParams): Promise<GetEventsResult> {
+    const cursor = params.pagination?.cursor
+    const page = this.events.filter((e) => cursor === undefined || e.id > cursor).slice(0, params.pagination?.limit ?? 100)
+    return { events: page, cursor: page.at(-1)?.id ?? cursor ?? null, latestLedger: this.tip }
+  }
+}
+
+describe('RpcTokenEventsSource cursor', () => {
+  it('returns a transfer to oneself whole when it alone is more than the page limit', async () => {
+    const events = [
+      rpcEvent(150, 1, [symbol('transfer'), TOPIC_A, TOPIC_A]),
+      rpcEvent(150, 2, [symbol('mint'), TOPIC_ADMIN, TOPIC_A]),
+    ]
+    // RPC's own cursor points past the whole page.
+    const result = await pull(source(new ScriptedRpc({ events, cursor: eventId(150, 2), latestLedger: 150 })), { limit: 1 })
+    expect(result.movements.map((m) => `${m.kind}:${m.direction}`)).toEqual(['transfer:credit', 'transfer:debit'])
+    expect(result.cursor).toBe(eventId(150, 1))
+    // The mint is still to be read, even though its ledger is the tip.
+    expect(result.caughtUp).toBe(false)
+  })
+
+  it('is not caught up when RPC returned a full page', async () => {
+    const events = [rpcEvent(150, 1, [symbol('transfer'), TOPIC_B, TOPIC_ADMIN]), rpcEvent(150, 2, [symbol('transfer'), TOPIC_B, TOPIC_ADMIN])]
+    const full = await pull(source(new ScriptedRpc({ events, cursor: eventId(150, 2), latestLedger: 150 })), { limit: 2 })
+    expect(full).toEqual({ movements: [], cursor: eventId(150, 2), caughtUp: false })
+    const short = await pull(source(new ScriptedRpc({ events, cursor: eventId(150, 2), latestLedger: 150 })), { limit: 3 })
+    expect(short).toEqual({ movements: [], cursor: eventId(150, 2), caughtUp: true })
+  })
+
+  it.each([1, 2, 3, 4, 5, 10])('reads every movement exactly once with a page limit of %i', async (limit) => {
+    const events = [
+      rpcEvent(150, 1, [symbol('transfer'), TOPIC_A, TOPIC_A]),
+      rpcEvent(150, 2, [symbol('transfer'), TOPIC_B, TOPIC_ADMIN]),
+      rpcEvent(150, 3, [symbol('mint'), TOPIC_ADMIN, TOPIC_A]),
+      rpcEvent(150, 4, [symbol('transfer'), TOPIC_A, TOPIC_A]),
+      rpcEvent(150, 5, [symbol('approve'), TOPIC_A, TOPIC_B]),
+      rpcEvent(150, 6, [symbol('transfer'), TOPIC_A, TOPIC_A]),
+      rpcEvent(150, 7, [symbol('burn'), TOPIC_A]),
+      rpcEvent(150, 8, [symbol('transfer'), TOPIC_B, TOPIC_A]),
+    ]
+    const s = source(new PagedRpc(events, 150))
+    const seen: string[] = []
+    let cursor: string | null = null
+    for (let round = 0; ; round++) {
+      expect(round).toBeLessThan(50)
+      const page = await pull(s, { cursor, limit })
+      seen.push(...page.movements.map((m) => m.externalId))
+      if (page.caughtUp) break
+      expect(page.movements.length > 0 || page.cursor !== cursor).toBe(true)
+      cursor = page.cursor
+    }
+    const all = (await pull(source(new PagedRpc(events, 150)), { limit: 100 })).movements.map((m) => m.externalId)
+    expect(all).toHaveLength(9)
+    expect(seen.sort()).toEqual([...all].sort())
+  })
+})
