@@ -51,6 +51,16 @@ describe('SqliteStore backup', () => {
       const invoice = await store.transaction((tx) => tx.insertExpectation({ tenantId: T, reference: 'INV-1', account: ACCOUNT, amount: usdc('10') }))
       await store.backup(target)
       expect(statSync(target).isFile()).toBe(true)
+      // The copy is one self-contained file: no temporary copy, WAL or shared-memory file is left.
+      expect(temporaries(dir, 'copy.db')).toEqual([])
+      expect(existsSync(`${target}-wal`) || existsSync(`${target}-shm`)).toBe(false)
+      const copy = new Database(target, { readonly: true })
+      try {
+        expect(copy.pragma('journal_mode', { simple: true })).toBe('delete')
+      } finally {
+        copy.close()
+      }
+      expect(readdirSync(dir).filter((name) => name.startsWith('copy.db'))).toEqual(['copy.db'])
 
       const restored = new SqliteStore({ filename: target })
       try {

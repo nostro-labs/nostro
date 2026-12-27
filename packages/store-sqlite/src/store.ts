@@ -2897,8 +2897,11 @@ export class SqliteStore extends SqliteReader implements MigratableStore, Loadab
     const temporary = `${destination}.tmp-${randomUUID()}`
     try {
       await this.writer.backup(temporary)
-      const check = new Database(temporary, { readonly: true })
+      // The copy comes out in WAL mode, and opening it would leave -wal and -shm files beside it.
+      // A rollback journal makes it one self-contained file, which also opens read-only.
+      const check = new Database(temporary)
       try {
+        check.pragma('journal_mode = DELETE')
         const result = check.pragma('integrity_check', { simple: true })
         if (result !== 'ok') throw new Error(`backup integrity check failed: ${String(result)}`)
       } finally {
@@ -2906,7 +2909,9 @@ export class SqliteStore extends SqliteReader implements MigratableStore, Loadab
       }
       renameSync(temporary, destination)
     } catch (err) {
-      if (existsSync(temporary)) unlinkSync(temporary)
+      for (const file of [temporary, `${temporary}-wal`, `${temporary}-shm`, `${temporary}-journal`]) {
+        if (existsSync(file)) unlinkSync(file)
+      }
       throw err
     }
   }
