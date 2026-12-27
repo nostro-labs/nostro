@@ -1,6 +1,10 @@
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { MemoryStore, Money, NATIVE, asset, type Store } from '@nostro-labs/nostro'
+import { apiKeys, createServer } from '@nostro-labs/server'
+import { SqliteStore } from '@nostro-labs/store-sqlite'
 import { FakeHorizon } from 'nostro-testkit'
-import { A, B, SERVE_KEY, migrated, nostro, startServe } from './helpers.js'
+import { A, B, SERVE_KEY, migrated, nostro, startServe, workspace as emptyWorkspace } from './helpers.js'
 
 /** Sync one payment from B to A with the given memo, after an expectation for it. */
 async function workspace(payments: { ledger: number; amount: string; memo?: string }[], expectation?: { reference: string; amount: string }, keepSourceRecords = false) {
@@ -113,4 +117,48 @@ describe('nostro show', () => {
       await server.stop()
     }
   }, 120_000)
+
+  it('prints what the other side of a path payment sent or received, locally and through --api', async () => {
+    const USDC = asset('USDC', 'GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN')
+    const paths = async (store: Store, tenantId: string) => {
+      const { inserted: [credit, debit] } = await store.transaction((tx) => tx.insertMovements([
+        { tenantId, network: 'testnet', source: 'fixture', externalId: 'path-in', account: A, direction: 'credit', kind: 'transfer',
+          amount: Money.parse('2', NATIVE), counterAmount: Money.parse('1.5', USDC), counterparty: B, ledger: 12, occurredAt: new Date('2026-10-06T00:00:00Z') },
+        { tenantId, network: 'testnet', source: 'fixture', externalId: 'path-out', account: A, direction: 'debit', kind: 'transfer',
+          amount: Money.parse('3', USDC), counterAmount: Money.parse('20', NATIVE), counterparty: B, ledger: 13, occurredAt: new Date('2026-10-06T00:01:00Z') },
+      ]))
+      return [credit!.id, debit!.id] as const
+    }
+    const expected = [
+      `  credit 2.0000000 XLM   payer sent 1.5000000 ${USDC}   occurred 2026-10-06 00:00 UTC   ledger 12   `,
+      `  debit 3.0000000 ${USDC}   recipient received 20.0000000 XLM   occurred 2026-10-06 00:01 UTC   ledger 13   `,
+    ]
+
+    const cwd = await migrated()
+    const local = new SqliteStore({ filename: join(cwd, 'nostro.db') })
+    const ids = await paths(local, 'default').finally(() => local.close())
+    for (const [i, id] of ids.entries()) {
+      const run = await nostro(cwd, ['show', id])
+      expect(run.code, run.stderr).toBe(0)
+      expect(run.stdout).toContain(expected[i])
+      expect(run.stdout).not.toContain('undefined')
+    }
+
+    const store = new MemoryStore()
+    const remoteIds = await paths(store, 'acme')
+    const key = 'k'.repeat(40)
+    const server = createServer({ store, authenticate: apiKeys({ [key]: 'acme' }) })
+    await server.listen({ port: 0, host: '127.0.0.1' })
+    try {
+      const api = `http://127.0.0.1:${(server.server.address() as { port: number }).port}`
+      for (const [i, id] of remoteIds.entries()) {
+        const run = await nostro(emptyWorkspace(), ['show', id, '--api', api], { env: { NOSTRO_API_KEY: key } })
+        expect(run.code, run.stderr).toBe(0)
+        expect(run.stdout).toContain(expected[i])
+        expect(run.stdout).not.toContain('undefined')
+      }
+    } finally {
+      await server.close()
+    }
+  }, 60_000)
 })

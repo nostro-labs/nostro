@@ -108,6 +108,9 @@ ${COMMON_HELP}`,
         }
         const m: any = detail.movement
         const amountText = typeof m.amount === 'string' ? `${m.amount} ${assetLabel(m.asset)}` : money(m.amount)
+        // On the wire the counter amount is a string and its asset is a field of its own.
+        const counterText =
+          m.counterAmount == null ? null : typeof m.counterAmount === 'string' ? `${m.counterAmount} ${assetLabel(m.counterAsset)}` : money(m.counterAmount)
         const occurred = typeof m.occurredAt === 'string' ? m.occurredAt.slice(0, 16).replace('T', ' ') : when(m.occurredAt)
         const memo = m.memo?.type ? (m.memo.type === 'text' ? (m.memo.text ?? m.memo.value ?? '') : (m.memo.type === 'id' ? String(m.memo.id ?? m.memo.value ?? '') : (m.memo.hash ?? m.memo.value ?? ''))) : memoLabel(m.memo)
         const origin: any = m.origin ?? (found.movement as any).origin ?? null
@@ -130,7 +133,7 @@ ${COMMON_HELP}`,
           io.stdout,
           lines([
             `Movement ${m.id}`,
-            `  ${m.direction} ${amountText}${m.counterAmount === null ? '' : `   ${m.direction === 'credit' ? 'payer sent' : 'recipient received'} ${money(m.counterAmount)}`}   occurred ${occurred} UTC   ledger ${m.ledger}   ${m.disposition}`,
+            `  ${m.direction} ${amountText}${counterText === null ? '' : `   ${m.direction === 'credit' ? 'payer sent' : 'recipient received'} ${counterText}`}   occurred ${occurred} UTC   ledger ${m.ledger}   ${m.disposition}`,
             `  counterparty ${clean(m.counterparty ?? '-')}   memo ${clean(String(memo || '-'))}`,
             `  account ${clean(m.account)}   transaction ${clean(m.txHash ?? '-')}`,
             ...originLines,
