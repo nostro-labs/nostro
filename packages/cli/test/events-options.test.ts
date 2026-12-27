@@ -1,3 +1,4 @@
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { eventCursorKey } from '@nostro-labs/nostro'
@@ -89,5 +90,35 @@ describe('nostro events: cursors moved elsewhere, stops and signals', () => {
     expect(killed.stderr).toMatch(/^nostro: --exec exited with status 124 on event \S+; cursor not advanced\.\n$/)
     expect(stdout).toBe('')
     expect(await cursor(cwd)).toBe('0')
+  }, 30_000)
+
+  it('kills a command that ignores SIGTERM after the timeout, waits for it, and says it timed out', async () => {
+    const cwd = await logged()
+    const pidFile = join(cwd, 'child.pid')
+    const alive = (pid: number) => {
+      try {
+        process.kill(pid, 0)
+        return true
+      } catch {
+        return false
+      }
+    }
+    // Ignores SIGTERM, and would run for a minute.
+    const script = `process.on('SIGTERM', () => {}); require('node:fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setTimeout(() => {}, 60000)`
+    const started = Date.now()
+    let pid: number | undefined
+    try {
+      const slow = await nostro(cwd, ['events', '--exec-timeout', '300', '--exec', process.execPath, '--', '-e', script])
+      pid = existsSync(pidFile) ? Number(readFileSync(pidFile, 'utf8')) : undefined
+      expect(slow.code).toBe(1)
+      expect(slow.stderr).toMatch(/^nostro: --exec timed out after 300 ms on event \S+ and was killed \(status 124\); cursor not advanced\.\n$/)
+      expect(pid).toBeGreaterThan(0)
+      // Gone by the time nostro returns: SIGKILL after the grace period, and waited for.
+      expect(alive(pid!)).toBe(false)
+      expect(Date.now() - started).toBeLessThan(20_000)
+      expect(await cursor(cwd)).toBe('0')
+    } finally {
+      if (pid !== undefined && alive(pid)) process.kill(pid, 'SIGKILL')
+    }
   }, 30_000)
 })

@@ -68,8 +68,12 @@ async function sleep(ms: number, signal: AbortSignal | undefined): Promise<boole
   return !signal?.aborted
 }
 
-async function runExec(exec: ExecSpec, event: OutboxEvent, io: Io): Promise<number> {
-  return await new Promise<number>((resolve, reject) => {
+/** How long a command has to exit after SIGTERM before it is killed. */
+const EXEC_KILL_GRACE_MS = 1_000
+
+/** Runs the command for one event: its exit status, and whether it was stopped for taking too long. */
+async function runExec(exec: ExecSpec, event: OutboxEvent, io: Io): Promise<{ code: number; timedOut: boolean }> {
+  return await new Promise<{ code: number; timedOut: boolean }>((resolve, reject) => {
     const child = spawn(exec.command, [...exec.args], {
       shell: false,
       stdio: ['pipe', 'inherit', 'inherit'],
@@ -83,29 +87,29 @@ async function runExec(exec: ExecSpec, event: OutboxEvent, io: Io): Promise<numb
       signal: io.signal,
     })
     let settled = false
-    const finish = (code: number) => {
-      if (settled) return
+    let timedOut = false
+    let kill: NodeJS.Timeout | undefined
+    const settle = () => {
       settled = true
       clearTimeout(timer)
-      resolve(code)
+      clearTimeout(kill)
     }
+    // On timeout, SIGTERM, then SIGKILL if it has not exited after the grace period; the
+    // result waits for the command to be gone, so it never outlives the event it ran for.
     const timer = setTimeout(() => {
-      if (settled) return
+      timedOut = true
       child.kill('SIGTERM')
-      setTimeout(() => {
-        if (!settled) child.kill('SIGKILL')
-      }, 500).unref()
-      finish(124)
+      kill = setTimeout(() => child.kill('SIGKILL'), EXEC_KILL_GRACE_MS)
     }, exec.timeoutMs)
     child.on('error', (err) => {
       if (settled) return
-      settled = true
-      clearTimeout(timer)
+      settle()
       reject(err)
     })
     child.on('close', (code, signal) => {
-      if (signal !== null) finish(124)
-      else finish(code ?? 1)
+      if (settled) return
+      settle()
+      resolve({ code: timedOut || signal !== null ? 124 : (code ?? 1), timedOut })
     })
     child.stdin.on('error', () => {})
     child.stdin.end(`${JSON.stringify(outboxEventJson(event))}\n`)
@@ -135,7 +139,7 @@ Options:
   --consumer <name>   Saved cursor name (default "events"; "webhook" is reserved)
   --type <type>       Only emit these event types; repeat or comma-separate
   --exec <cmd>        Run command per event: JSON on stdin, NOSTRO_EVENT_ID/TYPE/SEQ in env
-  --exec-timeout <ms> Command timeout in milliseconds (default 10000)
+  --exec-timeout <ms> Command timeout in milliseconds (default 10000); then SIGTERM, and SIGKILL 1 s later
 ${COMMON_HELP}
 
 --exec runs the command directly (no shell). Event data is never passed as argv; put child
@@ -198,7 +202,11 @@ stops processing. Delivery is at-least-once; consumers should dedupe on event id
           const selected = typeSet === null || typeSet.has(event.type)
           if (selected) {
             if (exec) {
-              const code = await runExec(exec, event, io)
+              const { code, timedOut } = await runExec(exec, event, io)
+              if (timedOut) {
+                await write(io.stderr, `nostro: --exec timed out after ${exec.timeoutMs} ms on event ${event.id} and was killed (status ${code}); cursor not advanced.\n`)
+                return 1
+              }
               if (code !== 0) {
                 await write(io.stderr, `nostro: --exec exited with status ${code} on event ${event.id}; cursor not advanced.\n`)
                 return 1

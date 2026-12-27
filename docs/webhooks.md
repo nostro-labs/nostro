@@ -175,6 +175,9 @@ filter by `--type`, and optionally run `--exec <cmd> -- <args...>` per event. Th
 event JSON on stdin and metadata in `NOSTRO_EVENT_ID`, `NOSTRO_EVENT_TYPE`, and `NOSTRO_EVENT_SEQ`;
 event data is never passed as argv. Cursor advancement is CAS-based and only happens on successful
 processing (exit 0 for `--exec`), so delivery is at-least-once. Consumers must dedupe on event `id`.
+A command still running after `--exec-timeout` (default 10000 ms) gets SIGTERM, then SIGKILL one
+second later; `nostro events` waits for it to exit, says it timed out and exits 1 with the cursor
+where it was.
 
 ### Allocation reversals
 
