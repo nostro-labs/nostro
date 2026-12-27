@@ -618,7 +618,13 @@ export function buildOpenApi() {
           operationId: 'exportJournal',
           summary: 'The journal as CSV (RFC 4180), one row per line, streamed',
           parameters: parameters(query.journalCsv),
-          responses: { '200': { description: 'CSV', content: { 'text/csv': { schema: { type: 'string' } } } }, ...errors },
+          responses: {
+            '200': { description: 'CSV', content: { 'text/csv': { schema: { type: 'string' } } } },
+            '422': problem(
+              'With `inReportingCurrency=true`, an entry has no price: a movement with no stored valuation, or an entry with no movement and no `price` for one of its assets (`invalid_request`).',
+            ),
+            ...errors,
+          },
         },
       },
       '/v1/periods': {

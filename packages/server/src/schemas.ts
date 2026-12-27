@@ -184,7 +184,24 @@ export const query = {
     properties: {
       ...range,
       entityId: { type: 'string', minLength: 1, maxLength: 100 },
-      inReportingCurrency: { type: 'boolean' },
+      inReportingCurrency: {
+        type: 'boolean',
+        description: 'Add reporting_asset, reporting_debit, reporting_credit, price and price_source columns, converted with stored valuations. Requires `reportingAsset`.',
+      },
+      reportingAsset: {
+        type: 'string',
+        minLength: 1,
+        maxLength: 200,
+        description: 'With `inReportingCurrency=true`: the asset to report in, such as `USD`, `native` or `CODE:ISSUER`.',
+      },
+      price: {
+        anyOf: [
+          { type: 'string', minLength: 1, maxLength: 300 },
+          { type: 'array', items: { type: 'string', minLength: 1, maxLength: 300 } },
+        ],
+        description:
+          'With `inReportingCurrency=true`: `ASSET=decimal`, the price in the reporting asset of one unit of ASSET, for entries with no movement (manual entries, openings). Repeatable.',
+      },
       dimension: {
         anyOf: [
           { type: 'string', minLength: 1, maxLength: 100 },

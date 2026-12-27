@@ -10,6 +10,7 @@ import {
   MemoryStore,
   Money,
   NATIVE,
+  ReportingPriceError,
   asset,
   assertDimensionColumns,
   journalCsv,
@@ -279,6 +280,20 @@ describe('journal CSV in a reporting currency', () => {
       ['equity:swap', '2.20', '', 'mixed', 'manual'],
       ['assets:eurc', '', '2.20', 'mixed', 'manual'],
     ])
+  })
+
+  it('throws ReportingPriceError for every entry it has no usable price for', async () => {
+    const unvalued = new MemoryStore()
+    await receipt(unvalued, usdc('5'))
+    await expect(journalCsv({ store: unvalued, tenantId: T, inReportingCurrency: true, reportingAsset: USDC })).rejects.toBeInstanceOf(ReportingPriceError)
+    await expect(journalCsv({ store: unvalued, tenantId: T, inReportingCurrency: true, reportingAsset: USD })).rejects.toBeInstanceOf(ReportingPriceError)
+    const zero = new MemoryStore()
+    await value(zero, await receipt(zero, xlm('10')), Money.fromRaw(1n, 'EUR' as AssetId, 0), 1n, 0n)
+    await expect(journalCsv({ store: zero, tenantId: T, inReportingCurrency: true, reportingAsset: USD })).rejects.toBeInstanceOf(ReportingPriceError)
+    const unpriced = new MemoryStore()
+    await manual(unpriced, [line('assets:xlm', 'debit', xlm('8')), line('equity:swap', 'credit', xlm('8'))])
+    await expect(journalCsv({ store: unpriced, tenantId: T, inReportingCurrency: true, reportingAsset: USD })).rejects.toBeInstanceOf(ReportingPriceError)
+    await expect(journalCsv({ store: unpriced, tenantId: T, inReportingCurrency: true })).rejects.not.toBeInstanceOf(ReportingPriceError)
   })
 
   it('names every unpriced asset of a manual entry', async () => {

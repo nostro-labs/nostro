@@ -353,6 +353,12 @@ export interface JournalCsvParams {
   readonly to?: string
   readonly entityId?: string
   readonly dimension?: string | readonly string[]
+  /** Add the reporting-currency columns; needs `reportingAsset`. */
+  readonly inReportingCurrency?: boolean
+  /** The asset to report in, e.g. `USD` or `USDC:G...`. */
+  readonly reportingAsset?: string
+  /** `ASSET=decimal`, for entries with no movement, e.g. `native=0.10`. */
+  readonly price?: string | readonly string[]
 }
 
 export interface TrialBalanceParams {

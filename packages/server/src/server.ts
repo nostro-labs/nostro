@@ -27,6 +27,7 @@ import type {
   ExpectationChanges,
   ExpectationStatus,
   LineRole,
+  ManualPrice,
   Memo,
   MovementKind,
   NewExpectation,
@@ -46,6 +47,7 @@ import {
   NATIVE,
   NotFoundError,
   PrecisionError,
+  ReportingPriceError,
   UnregisteredTokenError,
   ValidationError,
   PaymentRequestError,
@@ -53,6 +55,7 @@ import {
   paymentRequestJson,
   accountLedger,
   allocationCsvRows,
+  assertDimensionColumns,
   DEFAULT_STRATEGIES,
   allocationJson, reverseAllocation,
   balanceSheet,
@@ -266,6 +269,21 @@ function parseAssetParam(raw: string): AssetId {
     if (err instanceof InvalidAssetError) throw new HttpProblem(400, 'invalid_request', err.message)
     throw err
   }
+}
+
+/** A query parameter naming an asset, refused with its name when it cannot be read. */
+function namedAsset(name: string, raw: string): AssetId {
+  try {
+    return raw === 'native' ? NATIVE : parseAsset(raw)
+  } catch (err) {
+    if (err instanceof InvalidAssetError) throw new HttpProblem(400, 'invalid_request', `${name}: ${err.message}`)
+    throw err
+  }
+}
+
+/** A reporting asset: `native`, a Stellar asset, or a currency code such as `USD`. */
+function reportingAssetParam(raw: string): AssetId {
+  return raw === 'native' || raw.includes(':') ? namedAsset('reportingAsset', raw) : (raw as AssetId)
 }
 
 function parseAmountFilters(q: {
@@ -1557,26 +1575,80 @@ export function createServer(options: ServerOptions): FastifyInstance {
         },
       )
 
-      v1.get<{ Querystring: { from?: string; to?: string; entityId?: string; inReportingCurrency?: boolean; dimension?: string | string[] } }>(
+      v1.get<{
+        Querystring: {
+          from?: string
+          to?: string
+          entityId?: string
+          inReportingCurrency?: boolean
+          reportingAsset?: string
+          price?: string | string[]
+          dimension?: string | string[]
+        }
+      }>(
         '/journal.csv',
         { schema: { querystring: query.journalCsv } },
         async ({ tenantId, query: q }, reply) => {
           const { effectiveFrom, effectiveBefore } = dates(q)
+          const dimensions = q.dimension === undefined ? [] : Array.isArray(q.dimension) ? q.dimension : [q.dimension]
+          try {
+            assertDimensionColumns(dimensions)
+          } catch (err) {
+            throw new HttpProblem(400, 'invalid_request', `dimension: ${(err as Error).message}`)
+          }
+          const prices = q.price === undefined ? [] : Array.isArray(q.price) ? q.price : [q.price]
+          if (q.inReportingCurrency !== true && (q.reportingAsset !== undefined || prices.length > 0)) {
+            throw new HttpProblem(400, 'invalid_request', 'reportingAsset and price apply only with inReportingCurrency=true.')
+          }
+          let reporting = {}
+          if (q.inReportingCurrency === true) {
+            if (q.reportingAsset === undefined) {
+              throw new HttpProblem(400, 'invalid_request', 'inReportingCurrency=true requires reportingAsset, the asset to report in.')
+            }
+            const manualPrices = prices.map((raw): ManualPrice => {
+              const eq = raw.indexOf('=')
+              const value = raw.slice(eq + 1)
+              if (eq < 1 || !/^[0-9]+(\.[0-9]+)?$/.test(value)) {
+                throw new HttpProblem(400, 'invalid_request', `price must be ASSET=decimal, e.g. native=0.10; got ${JSON.stringify(raw)}.`)
+              }
+              return { asset: namedAsset('price', raw.slice(0, eq)), price: value }
+            })
+            reporting = {
+              inReportingCurrency: true,
+              reportingAsset: reportingAssetParam(q.reportingAsset),
+              ...(manualPrices.length === 0 ? {} : { manualPrices }),
+            }
+          }
           const rows = journalCsvRows({
             store,
             tenantId,
             ...(effectiveFrom === undefined ? {} : { from: effectiveFrom }),
             ...(effectiveBefore === undefined ? {} : { to: effectiveBefore }),
             ...entityFilter(q),
-            ...(q.inReportingCurrency === true ? { inReportingCurrency: true } : {}),
-            ...(q.dimension === undefined
-              ? {}
-              : { dimensions: Array.isArray(q.dimension) ? q.dimension : [q.dimension] }),
+            ...reporting,
+            ...(dimensions.length === 0 ? {} : { dimensions }),
           })
+          // Read the header and the first page before answering, so an entry on it
+          // with no price is a 422, not a file cut off after its status line.
+          const head: string[] = []
+          try {
+            for (let next = await rows.next(); ; next = await rows.next()) {
+              if (next.done) break
+              head.push(next.value)
+              if (head.length === 2) break
+            }
+          } catch (err) {
+            if (err instanceof ReportingPriceError) throw new HttpProblem(422, 'invalid_request', err.message)
+            throw err
+          }
+          async function* all(): AsyncGenerator<string> {
+            yield* head
+            yield* rows
+          }
           return reply
             .type('text/csv; charset=utf-8')
             .header('content-disposition', 'attachment; filename="journal.csv"')
-            .send(Readable.from(rows))
+            .send(Readable.from(all()))
         },
       )
 

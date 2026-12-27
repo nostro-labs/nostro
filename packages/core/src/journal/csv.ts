@@ -18,6 +18,18 @@ import { JournalRounder } from './round.js'
 export const journalCsvCell = csvCell
 export const journalCsvRow = csvRow
 
+/**
+ * A journal export in a reporting currency met an entry it cannot convert: a
+ * movement with no stored valuation, a stored price with a zero denominator,
+ * or an entry with no movement and no manual price for one of its assets.
+ */
+export class ReportingPriceError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'ReportingPriceError'
+  }
+}
+
 /** Dimension columns must not shadow a fixed CSV column. */
 export function assertDimensionColumns(dimensions: readonly string[]): void {
   const fixed = new Set<string>(JOURNAL_CSV_COLUMNS)
@@ -211,7 +223,7 @@ function convertLineRaw(
   priceD: bigint,
   reportingDecimals: number,
 ): bigint {
-  if (priceD === 0n) throw new Error('Price denominator cannot be zero')
+  if (priceD === 0n) throw new ReportingPriceError('Price denominator cannot be zero')
   const numScale = 10n ** BigInt(reportingDecimals)
   const denScale = 10n ** BigInt(lineDecimals)
   const num = lineRaw * numScale * priceN
@@ -354,12 +366,12 @@ export async function* journalCsvRows(options: JournalCsvOptions): AsyncGenerato
           if (missing.length > 0) {
             if (entry.movementId !== null) {
               // Movement without a valuation: collect all such and throw later.
-              throw new Error(
+              throw new ReportingPriceError(
                 `Movement ${entry.movementId} has no valuation; run nostro value or valueMovements() first. ` +
                   `Entry: ${entry.id}`,
               )
             }
-            throw new Error(
+            throw new ReportingPriceError(
               `Entry ${entry.id} has no movement and no manual price for asset(s) ${missing.sort().join(', ')}; ` +
                 `pass --price <ASSET>=<decimal> for each.`,
             )
@@ -408,7 +420,7 @@ export async function* journalCsvRows(options: JournalCsvOptions): AsyncGenerato
       }
       if (missing.length > 0) {
         const first20 = missing.slice(0, 20)
-        throw new Error(
+        throw new ReportingPriceError(
           `${missing.length} movement(s) have no valuation; run valueMovements() first. ` +
             `First ${first20.length}: ${first20.join(', ')}`,
         )

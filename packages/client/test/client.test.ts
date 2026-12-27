@@ -203,6 +203,12 @@ describe('createClient', () => {
     })
     expect(posted.lines.length).toBe(2)
     expect(await client.exportJournal()).toContain(',')
+    // The reporting-currency options reach the server: no valuation is stored, so it refuses.
+    await expect(client.exportJournal({ inReportingCurrency: true })).rejects.toMatchObject({ status: 400 })
+    await expect(client.exportJournal({ inReportingCurrency: true, reportingAsset: 'USD', price: ['native=0.10'] })).rejects.toMatchObject({
+      status: 422,
+      detail: expect.stringContaining('have no valuation'),
+    })
 
     expect((await client.trialBalance()).balanced).toBe(true)
     expect((await client.accountLedger({ account: 'expenses:test', asset: 'native' })).lines.length).toBeGreaterThan(0)

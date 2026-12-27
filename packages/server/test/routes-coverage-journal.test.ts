@@ -234,3 +234,72 @@ describe('GET /v1/journal.csv', () => {
     expect(twoRows).toHaveLength(3)
   }, 30_000)
 })
+
+describe('GET /v1/journal.csv refusals and the reporting currency', () => {
+  const csv = (app: ReturnType<typeof serve>['app'], query: string) => app.inject({ url: `/v1/journal.csv?${query}`, headers: auth() })
+
+  it('answers 400 for a dimension it cannot add as a column', async () => {
+    const { app } = serve(new MemoryStore())
+    for (const [query, detail] of [
+      ['dimension=entry_id', 'Dimension "entry_id" is already a CSV column.'],
+      ['dimension=cost-centre', 'Dimension "cost-centre" is not a valid column name.'],
+      ['dimension=%20', 'Dimension names must be non-empty strings.'],
+      ['dimension=project&dimension=project', 'Dimension names must be unique.'],
+    ] as const) {
+      const res = await csv(app, query)
+      expect(res.statusCode, query).toBe(400)
+      expect(res.headers['content-type'], query).toMatch(/^application\/problem\+json/)
+      expect(res.json(), query).toMatchObject({ code: 'invalid_request', detail: `dimension: ${detail}` })
+    }
+  }, 30_000)
+
+  it('answers 400 for a reporting currency it is not told, or options without one', async () => {
+    const { app } = serve(new MemoryStore())
+    for (const [query, detail] of [
+      ['inReportingCurrency=true', 'inReportingCurrency=true requires reportingAsset, the asset to report in.'],
+      ['reportingAsset=USD', 'reportingAsset and price apply only with inReportingCurrency=true.'],
+      ['inReportingCurrency=false&price=native%3D0.10', 'reportingAsset and price apply only with inReportingCurrency=true.'],
+      ['inReportingCurrency=true&reportingAsset=USDC%3Anope', /^reportingAsset: /],
+      ['inReportingCurrency=true&reportingAsset=USD&price=native', 'price must be ASSET=decimal, e.g. native=0.10; got "native".'],
+      ['inReportingCurrency=true&reportingAsset=USD&price=native%3D-1', 'price must be ASSET=decimal, e.g. native=0.10; got "native=-1".'],
+      ['inReportingCurrency=true&reportingAsset=USD&price=nope%3D1', /^price: /],
+    ] as const) {
+      const res = await csv(app, query)
+      expect(res.statusCode, query).toBe(400)
+      expect(res.json(), query).toMatchObject({ code: 'invalid_request', detail: typeof detail === 'string' ? detail : expect.stringMatching(detail) })
+    }
+  }, 30_000)
+
+  it('answers 422 when an entry has no price to convert it with, before writing any of the file', async () => {
+    const store = new MemoryStore()
+    const { app, post } = serve(store)
+    const entry = (await post('/v1/journal', writeOff())).json().id as string
+    const unpriced = await csv(app, 'inReportingCurrency=true&reportingAsset=USD')
+    expect(unpriced.statusCode).toBe(422)
+    expect(unpriced.json()).toMatchObject({ code: 'invalid_request', detail: expect.stringContaining(`Entry ${entry} has no movement and no manual price for asset(s) native`) })
+
+    const h = new FakeHorizon()
+    h.payment(10, B, A, '25')
+    await sync({ store, source: new HorizonEffectsSource({ client: h.client(), network: 'testnet' }), tenantId: 'acme', accounts: [A] })
+    await reconcile({ store, tenantId: 'acme' })
+    const unvalued = await csv(app, 'inReportingCurrency=true&reportingAsset=USD&price=native%3D0.10')
+    expect(unvalued.statusCode).toBe(422)
+    expect(unvalued.json()).toMatchObject({ code: 'invalid_request', detail: expect.stringContaining('1 movement(s) have no valuation') })
+  }, 30_000)
+
+  it('writes the reporting columns, converting manual entries at the prices given', async () => {
+    const store = new MemoryStore()
+    const { app, post } = serve(store)
+    expect((await post('/v1/journal', writeOff())).statusCode).toBe(201)
+    const res = await csv(app, 'inReportingCurrency=true&reportingAsset=USD&price=native%3D0.10&dimension=project')
+    expect(res.statusCode, res.body).toBe(200)
+    expect(res.headers['content-type']).toMatch(/^text\/csv/)
+    const [header, ...rows] = res.body.trim().split(/\r?\n/).map((row) => row.split(','))
+    expect(header!.slice(-6)).toEqual(['reporting_asset', 'reporting_debit', 'reporting_credit', 'price', 'price_source', 'project'])
+    const at = (name: string) => header!.indexOf(name)
+    expect(rows.map((r) => [r[at('account')], r[at('reporting_asset')], r[at('reporting_debit')], r[at('reporting_credit')], r[at('price_source')]])).toEqual([
+      ['assets:suspense', 'USD', '', '1.00', 'manual'],
+      ['expenses:write-off', 'USD', '1.00', '', 'manual'],
+    ])
+  }, 30_000)
+})

@@ -293,7 +293,10 @@ In QuickBooks and Xero mode, reporting amounts replace the original asset amount
 gains the original amount and asset in brackets (e.g. `Received XLM [30.0000000 native]`). The
 single-asset restriction is lifted: all assets export into one file.
 
-`GET /v1/journal.csv?inReportingCurrency=true` gives the CSV form via the HTTP API.
+`GET /v1/journal.csv?inReportingCurrency=true&reportingAsset=USDC:GA5Z...` gives the CSV form via the
+HTTP API; `price=native=0.10` (repeatable) is `--price`. Without `reportingAsset` the request is a 400.
+An entry with no price on the first page of 500 entries is a 422; one further on ends the stream early,
+so check that `nostro value` has run first.
 
 ### Rounding (`--decimals`)
 

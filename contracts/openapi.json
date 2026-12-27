@@ -11129,7 +11129,42 @@
               "name": "inReportingCurrency",
               "required": false,
               "schema": {
+                "description": "Add reporting_asset, reporting_debit, reporting_credit, price and price_source columns, converted with stored valuations. Requires `reportingAsset`.",
                 "type": "boolean"
+              }
+            },
+            {
+              "in": "query",
+              "name": "reportingAsset",
+              "required": false,
+              "schema": {
+                "description": "With `inReportingCurrency=true`: the asset to report in, such as `USD`, `native` or `CODE:ISSUER`.",
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            {
+              "in": "query",
+              "name": "price",
+              "required": false,
+              "schema": {
+                "anyOf": [
+                  {
+                    "maxLength": 300,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "items": {
+                      "maxLength": 300,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "type": "array"
+                  }
+                ],
+                "description": "With `inReportingCurrency=true`: `ASSET=decimal`, the price in the reporting asset of one unit of ASSET, for entries with no movement (manual entries, openings). Repeatable."
               }
             },
             {
@@ -11195,6 +11230,16 @@
                 }
               },
               "description": "The API key lacks the scope this operation needs (`forbidden`)."
+            },
+            "422": {
+              "content": {
+                "application/problem+json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Problem"
+                  }
+                }
+              },
+              "description": "With `inReportingCurrency=true`, an entry has no price: a movement with no stored valuation, or an entry with no movement and no `price` for one of its assets (`invalid_request`)."
             },
             "429": {
               "content": {
