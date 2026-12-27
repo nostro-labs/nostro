@@ -75,6 +75,66 @@ describe('MysqlStore connection strings', () => {
     expect(message).toMatch(/Invalid MySQL connection string/)
     expect(message).not.toContain('s3cret-pass')
   })
+
+  const at = (query: string) => `mysql://nostro:s3cret-pass@db.example:3306/books?${query}`
+  /** The options mysql2 resolved for the store's pool. No connection is opened. */
+  const resolved = (query: string): Record<string, unknown> => {
+    const store = new MysqlStore({ connectionString: at(query) })
+    stores.push(store)
+    return (store as unknown as { pool: { pool: { config: { connectionConfig: Record<string, unknown> } } } }).pool.pool.config.connectionConfig
+  }
+  const refusal = (query: string): string => {
+    try {
+      new MysqlStore({ connectionString: at(query) })
+    } catch (err) {
+      return (err as Error).message
+    }
+    return ''
+  }
+
+  it('reads true, false, 1 and 0 as booleans for every boolean option', () => {
+    const cases: [string, string, boolean][] = [
+      ['multipleStatements=false', 'multipleStatements', false],
+      ['multipleStatements=0', 'multipleStatements', false],
+      ['allowPublicKeyRetrieval=1', 'allowPublicKeyRetrieval', true],
+      ['allowPublicKeyRetrieval=false', 'allowPublicKeyRetrieval', false],
+      ['compress=false', 'compress', false],
+      ['insecureAuth=0', 'insecureAuth', false],
+      ['dateStrings=false', 'dateStrings', false],
+      ['enableKeepAlive=false', 'enableKeepAlive', false],
+      ['trace=0', 'trace', false],
+    ]
+    for (const [query, option, value] of cases) expect([query, resolved(query)[option]]).toEqual([query, value])
+    // pipelining also takes a depth.
+    expect(resolved('pipelining=8').pipelining).toBe(8)
+    expect(resolved('pipelining=true').pipelining).toBe(32)
+    expect(resolved('pipelining=false').pipelining).toBe(0)
+    expect(resolved('supportBigNumbers=true&bigNumberStrings=1&decimalNumbers=false')).toMatchObject({
+      supportBigNumbers: true,
+      bigNumberStrings: true,
+      decimalNumbers: false,
+    })
+  })
+
+  it('refuses a boolean option that is not true, false, 1 or 0, without echoing the password', () => {
+    for (const query of ['multipleStatements=no', 'allowPublicKeyRetrieval=yes', 'compress=', 'insecureAuth=TRUE', 'ssl=on']) {
+      const message = refusal(query)
+      expect(message).toMatch(new RegExp(`MySQL connection option ${query.split('=')[0]} must be true, false, 1 or 0`))
+      expect(message).not.toContain('s3cret-pass')
+    }
+    expect(refusal('pipelining=deep')).toMatch(/MySQL connection option pipelining must be true, false or a whole number/)
+  })
+
+  it('refuses multipleStatements=true and options that would change how the store reads values', () => {
+    for (const query of ['multipleStatements=true', 'multipleStatements=1']) {
+      expect(refusal(query)).toMatch(/multipleStatements cannot be turned on/)
+    }
+    for (const query of ['supportBigNumbers=false', 'bigNumberStrings=0', 'decimalNumbers=true']) {
+      const message = refusal(query)
+      expect(message).toMatch(new RegExp(`MySQL connection option ${query.split('=')[0]} must be ${query.endsWith('true') ? 'false' : 'true'}`))
+      expect(message).not.toContain('s3cret-pass')
+    }
+  })
 })
 
 if (admin === undefined) {
@@ -444,6 +504,16 @@ if (admin === undefined) {
     it('rejects a database name that is not a plain identifier', () => {
       expect(() => new MysqlStore({ connectionString: url!, database: 'x`; DROP DATABASE y; --' })).toThrow(/Invalid database name/)
       expect(() => new MysqlStore({})).toThrow(/needs a pool or a connectionString/)
+    })
+
+    it('keeps multi-statement queries off when the connection string says multipleStatements=false', async () => {
+      const withOption = new URL(url!)
+      withOption.searchParams.set('multipleStatements', 'false')
+      const store = new MysqlStore({ connectionString: withOption.toString() })
+      stores.push(store)
+      const pool = (store as unknown as { pool: { query: (sql: string) => Promise<unknown> } }).pool
+      await expect(pool.query('SELECT 1')).resolves.toBeDefined()
+      await expect(pool.query('SELECT 1; SELECT 2')).rejects.toMatchObject({ code: 'ER_PARSE_ERROR' })
     })
 
     it('removes exactly the tables with a tenant_id column during tenant removal', async () => {

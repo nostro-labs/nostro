@@ -247,8 +247,33 @@ const CONNECTION_FLAGS = {
   multipleStatements: false,
 }
 
-/** Connection options that take true or false. */
-const BOOLEAN_OPTIONS = new Set(['ssl', 'allowPublicKeyRetrieval'])
+/**
+ * Connection and pool options that take true or false: mysql2's (from its typings) and `ssl`.
+ * A connection string carries text, and mysql2 reads any text, "false" too, as true.
+ */
+const BOOLEAN_OPTIONS = new Set([
+  'allowPublicKeyRetrieval', 'bigNumberStrings', 'compress', 'dateStrings', 'decimalNumbers', 'disableEval',
+  'enableCleartextPlugin', 'enableKeepAlive', 'gracefulEnd', 'insecureAuth', 'isServer', 'jsonStrings',
+  'multipleStatements', 'namedPlaceholders', 'nestTables', 'noBackslashEscapes', 'resetOnRelease', 'rowsAsArray',
+  'ssl', 'stringifyObjects', 'supportBigNumbers', 'trace', 'waitForConnections',
+])
+
+/** The store reads values with these flags; a connection string may repeat them but not change them. */
+const FIXED_FLAGS = ['supportBigNumbers', 'bigNumberStrings', 'decimalNumbers', 'multipleStatements'] as const
+
+function booleanOption(key: string, value: string): boolean {
+  if (value === 'true' || value === '1') return true
+  if (value === 'false' || value === '0') return false
+  // The value is not echoed: a mistyped connection string may have put the password there.
+  throw new Error(`MySQL connection option ${key} must be true, false, 1 or 0.`)
+}
+
+/** mysql2's pipelining is a boolean or a depth. */
+function pipeliningOption(value: string): boolean | number {
+  if (/^\d+$/.test(value)) return Number(value)
+  if (value === 'true' || value === 'false') return value === 'true'
+  throw new Error('MySQL connection option pipelining must be true, false or a whole number.')
+}
 
 function parseConnectionString(url: string): ParsedUrl {
   let parsed: URL
@@ -267,8 +292,16 @@ function parseConnectionString(url: string): ParsedUrl {
     password: decodeURIComponent(parsed.password),
   }
   for (const [key, value] of parsed.searchParams) {
-    // Boolean options arrive as text; "false" must not read as a truthy string.
-    config[key] = BOOLEAN_OPTIONS.has(key) ? value !== 'false' && value !== '0' : value
+    config[key] = BOOLEAN_OPTIONS.has(key) ? booleanOption(key, value) : key === 'pipelining' ? pipeliningOption(value) : value
+  }
+  for (const key of FIXED_FLAGS) {
+    if (config[key] === CONNECTION_FLAGS[key]) continue
+    if (key === 'multipleStatements') {
+      throw new Error('MySQL connection option multipleStatements cannot be turned on: the store never sends more than one statement at a time.')
+    }
+    throw new Error(
+      `MySQL connection option ${key} must be ${String(CONNECTION_FLAGS[key])}, as the store sets it, so that amounts and sequence numbers are read exactly.`,
+    )
   }
   return { config, database }
 }

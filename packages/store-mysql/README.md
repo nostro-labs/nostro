@@ -39,6 +39,14 @@ await store.migrate() // creates the database and applies pending migrations; sa
 
 Pass `pool` instead of `connectionString` to share a pool you manage; the store will not end it.
 
+Query parameters on the connection string become mysql2 connection options. An option that takes
+true or false (`allowPublicKeyRetrieval`, `compress`, `ssl` and the rest of mysql2's) must be `true`,
+`false`, `1` or `0`; any other value is refused, so a typo cannot turn an option on. `pipelining` also
+takes a depth. The store sets `supportBigNumbers=true`, `bigNumberStrings=true`,
+`decimalNumbers=false` and `multipleStatements=false` itself: a connection string may repeat them but
+not change them. The first three keep amounts and sequence numbers exact, and the store never sends
+more than one statement at a time, so `multipleStatements=true` is refused.
+
 Each new connection of the pool has `NO_BACKSLASH_ESCAPES` removed from its session `sql_mode`, since
 mysql2 escapes values with backslashes; every other mode is kept. A mysql2 pool you pass in gets the
 same treatment for connections it opens afterwards, so pass it before it has opened any; an object
