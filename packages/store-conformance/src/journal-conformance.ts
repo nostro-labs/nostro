@@ -508,6 +508,7 @@ export function describeJournalConformance(
       // The history keeps both actions exactly as they were recorded (#220).
       const history = await store.listJournalPeriodHistory(T)
       expect(history.map((a) => a.action)).toEqual(['close', 'reopen'])
+      expect(history.map((a) => a.tenantId)).toEqual([T, T])
       expect(history[0]).toMatchObject({
         through,
         note: 'Month-end reported',

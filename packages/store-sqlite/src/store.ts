@@ -1313,7 +1313,7 @@ w.tenant('tenant_id', query.tenantId)
 
   async listJournalPeriodHistory(tenantId: string): Promise<JournalPeriodAction[]> {
     return this.all(
-      'SELECT action, closed_through, note, reason, accepted_open, blocker_counts, created_at FROM journal_period_actions WHERE tenant_id = ? ORDER BY seq',
+      'SELECT tenant_id, action, closed_through, note, reason, accepted_open, blocker_counts, created_at FROM journal_period_actions WHERE tenant_id = ? ORDER BY seq',
       [tenantId],
     ).map(periodActionFromRow)
   }
