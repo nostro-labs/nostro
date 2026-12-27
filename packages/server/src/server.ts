@@ -403,6 +403,7 @@ interface PostJournalBody {
     side: 'debit' | 'credit'
     amount: string
     asset?: string
+    entityId?: string
   }[]
 }
 
@@ -1523,6 +1524,7 @@ export function createServer(options: ServerOptions): FastifyInstance {
                 role: l.role,
                 side: l.side,
                 amount,
+                ...(l.entityId === undefined ? {} : { entityId: l.entityId }),
               }
             }))
             const entry = await postManualEntry({

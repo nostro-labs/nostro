@@ -11050,7 +11050,7 @@
                   }
                 }
               },
-              "description": "The entry is not valid: unbalanced, touches cash without movement, or invalid asset/amount (`invalid_request`)."
+              "description": "The entry is not valid: unbalanced, touches cash without movement, invalid asset/amount, or a line names an entity the tenant does not have (`invalid_request`)."
             },
             "429": {
               "content": {

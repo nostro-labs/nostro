@@ -82,6 +82,14 @@ export async function postManualEntry(options: PostManualEntryOptions): Promise<
       const entity = await tx.getEntity(tenantId, options.entityId)
       if (entity === null) throw new ValidationError('entityId', `unknown entity ${options.entityId}`)
     }
+    // A line's own entity must be the tenant's too: the store keeps any id it is given.
+    const known = new Set(options.entityId == null ? [] : [options.entityId])
+    for (const [i, line] of lines.entries()) {
+      const id = line.entityId
+      if (id == null || known.has(id)) continue
+      if ((await tx.getEntity(tenantId, id)) === null) throw new ValidationError(`lines[${i}].entityId`, `unknown entity ${id}`)
+      known.add(id)
+    }
     return tx.postJournalEntry({
       tenantId,
       movementId: movementId ?? null,

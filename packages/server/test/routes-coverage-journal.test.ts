@@ -193,6 +193,49 @@ describe('POST /v1/chart/move refusals', () => {
   }, 30_000)
 })
 
+describe('POST /v1/journal with entities', () => {
+  it("keeps each line's entity, and refuses an entity the tenant does not have", async () => {
+    const { app, post } = serve(new MemoryStore())
+    for (const id of ['alpha', 'beta']) expect((await post('/v1/entities', { id, name: id })).statusCode).toBe(201)
+    const res = await post('/v1/journal', writeOff({
+      lines: [
+        { account: 'due-from:beta', role: 'other', side: 'debit', amount: '10', entityId: 'alpha' },
+        { account: 'income:fees', role: 'uncategorized_income', side: 'credit', amount: '10', entityId: 'alpha' },
+        { account: 'expenses:fees', role: 'uncategorized_expense', side: 'debit', amount: '10', entityId: 'beta' },
+        { account: 'due-to:alpha', role: 'other', side: 'credit', amount: '10', entityId: 'beta' },
+      ],
+    }))
+    expect(res.statusCode, res.body).toBe(201)
+    expect(res.json().lines.map((l: { account: string; entityId: string | null }) => [l.account, l.entityId])).toEqual([
+      ['due-from:beta', 'alpha'],
+      ['income:fees', 'alpha'],
+      ['expenses:fees', 'beta'],
+      ['due-to:alpha', 'beta'],
+    ])
+    const alpha = (await app.inject({ url: '/v1/journal?entityId=alpha', headers: auth() })).json().data as { lines: { entityId: string | null }[] }[]
+    expect(alpha).toHaveLength(1)
+
+    const unknown = await post('/v1/journal', writeOff({
+      lines: [
+        { account: 'assets:suspense', role: 'other', side: 'credit', amount: '10', entityId: 'gamma' },
+        { account: 'expenses:write-off', role: 'uncategorized_expense', side: 'debit', amount: '10', entityId: 'gamma' },
+      ],
+    }))
+    expect(unknown.statusCode).toBe(422)
+    expect(unknown.json()).toMatchObject({ code: 'invalid_request', detail: 'lines[0].entityId: unknown entity gamma' })
+    // Another tenant's entity is as unknown as one that does not exist.
+    const other = await post('/v1/journal', writeOff({
+      lines: [
+        { account: 'assets:suspense', role: 'other', side: 'credit', amount: '10' },
+        { account: 'expenses:write-off', role: 'uncategorized_expense', side: 'debit', amount: '10', entityId: 'alpha' },
+      ],
+    }), OTHER_KEY)
+    expect(other.statusCode).toBe(422)
+    expect(other.json()).toMatchObject({ code: 'invalid_request', detail: 'lines[1].entityId: unknown entity alpha' })
+    expect((await app.inject({ url: '/v1/journal', headers: auth() })).json().data).toHaveLength(1)
+  }, 30_000)
+})
+
 describe('POST /v1/journal refusals', () => {
   it('answers 422 for a line it cannot post exactly or a role a manual entry may not use', async () => {
     const { app, post } = serve(new MemoryStore())

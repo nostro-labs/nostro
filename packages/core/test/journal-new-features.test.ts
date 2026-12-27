@@ -783,6 +783,27 @@ describe('postManualEntry', () => {
     expect(entry.lines).toHaveLength(2)
   })
 
+  it("keeps each line's entity, and refuses one the tenant does not have", async () => {
+    const store = new MemoryStore()
+    await store.transaction(async (tx) => {
+      await tx.insertEntity({ tenantId: T, id: 'east', name: 'East' })
+      await tx.insertEntity({ tenantId: T, id: 'west', name: 'West' })
+    })
+    const lines = (east: string, west: string) => [
+      { account: 'assets:suspense', role: 'other' as const, side: 'credit' as const, amount: usdc('10'), entityId: east },
+      { account: 'expenses:write-off', role: 'uncategorized_expense' as const, side: 'debit' as const, amount: usdc('10'), entityId: west },
+    ]
+    const entry = await postManualEntry({ store, tenantId: T, description: 'Split', reason: 'r', entityId: 'east', lines: lines('east', 'west') })
+    expect(entry.lines.map((l) => l.entityId)).toEqual(['east', 'west'])
+    await expect(postManualEntry({ store, tenantId: T, description: 'Bad', reason: 'r', lines: lines('east', 'north') })).rejects.toThrow(
+      'lines[1].entityId: unknown entity north',
+    )
+    await expect(postManualEntry({ store, tenantId: 'other', description: 'Bad', reason: 'r', lines: lines('east', 'east') })).rejects.toThrow(
+      'lines[0].entityId: unknown entity east',
+    )
+    expect(await store.listJournalEntries({ tenantId: T })).toHaveLength(1)
+  })
+
   it('refuses a manual entry with a cash line', async () => {
     const store = new MemoryStore()
     await expect(

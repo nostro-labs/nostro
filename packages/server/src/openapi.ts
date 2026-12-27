@@ -593,7 +593,7 @@ export function buildOpenApi() {
           responses: {
             '201': ok('JournalEntry', 'Posted'),
             '409': problem('The rules refuse it: period closed or posting conflict (`resolution_refused`).'),
-            '422': problem('The entry is not valid: unbalanced, touches cash without movement, or invalid asset/amount (`invalid_request`).'),
+            '422': problem('The entry is not valid: unbalanced, touches cash without movement, invalid asset/amount, or a line names an entity the tenant does not have (`invalid_request`).'),
             ...errors,
           },
         },
