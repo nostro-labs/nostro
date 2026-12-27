@@ -59,11 +59,10 @@
   - `isExpired()` - Expiration checking
   - `sortKeys()` - Deterministic JSON serialization
 
-- ✅ **Server Middleware** (server/middleware/idempotency.ts)
-  - Request fingerprinting
-  - Response caching (2xx only)
-  - Replay detection with `Idempotency-Replayed` header
-  - Automatic expiration pruning
+- ❌ **Server Middleware**: not done. A draft in server/middleware/idempotency.ts was
+  never registered and was removed: it matched requests by body without an
+  Idempotency-Key, across keys, and would have stored responses that contain
+  newly created API keys. The server does not accept an Idempotency-Key yet.
   - Fastify plugin registration
 
 ---
@@ -218,7 +217,7 @@ fastify.get('/v1/events/stream', async (req, reply) => {
 |------|-------|--------|
 | `packages/core/src/webhooks/retry.ts` | 93 | ✅ Done |
 | `packages/core/src/idempotency/index.ts` | 72 | ✅ Done |
-| `packages/server/src/middleware/idempotency.ts` | 103 | ✅ Done |
+| `packages/server/src/middleware/idempotency.ts` | — | ❌ Removed (never registered) |
 
 ### Files Still Needed
 | File | Estimated Lines | Purpose |
