@@ -3,7 +3,6 @@ package nostro
 import (
 	"context"
 	"os"
-	"strings"
 	"testing"
 	"time"
 )
@@ -23,7 +22,8 @@ func TestLive_ExpectationLifecycleAnd409(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	account := "G" + strings.Repeat("A", 55)
+	// A real account id: the server checks the checksum.
+	account := "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF"
 	_, _ = c.WatchAccount(ctx, AccountBody{Account: account})
 
 	ref := "go-live-" + time.Now().UTC().Format("20060102150405.000000000")
