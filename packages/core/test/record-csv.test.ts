@@ -152,6 +152,27 @@ describe('record CSV exports', () => {
     expect(rows[0]).toMatchObject({ amount: '25.0000000', asset: USDC, strategy: expect.any(String) })
   })
 
+  it('applies the store filters it is given, across pages', async () => {
+    const store = await books()
+    const [paid, formula] = await store.listMovements({ tenantId: T })
+    const movements = records(await collect(movementCsvRows({ store, tenantId: T, pageSize: 1, minAmount: usdc('20'), asset: USDC })))
+    expect(movements.map((r) => r.id)).toEqual([paid!.id])
+
+    const open = records(await collect(expectationCsvRows({ store, tenantId: T, pageSize: 1, status: ['open'] })))
+    expect(open.map((r) => r.reference)).toEqual([`'${FORMULA_REF}`])
+    expect(records(await collect(expectationCsvRows({ store, tenantId: T, referencePrefix: 'INV' }))).map((r) => r.reference)).toEqual(['INV-1'])
+
+    const exceptions = records(await collect(exceptionCsvRows({ store, tenantId: T, pageSize: 1, movementId: formula!.id })))
+    expect(exceptions.length).toBeGreaterThan(0)
+    expect(exceptions.every((r) => r.movement_id === formula!.id)).toBe(true)
+    expect(records(await collect(exceptionCsvRows({ store, tenantId: T, movementId: paid!.id })))).toEqual([])
+
+    const [allocation] = records(await collect(allocationCsvRows({ store, tenantId: T })))
+    expect(records(await collect(allocationCsvRows({ store, tenantId: T, movementId: paid!.id })))).toEqual([allocation])
+    expect(records(await collect(allocationCsvRows({ store, tenantId: T, expectationId: allocation!.expectation_id! })))).toEqual([allocation])
+    expect(records(await collect(allocationCsvRows({ store, tenantId: T, movementId: formula!.id })))).toEqual([])
+  })
+
   it('keeps amounts above 2^64 exact while filtering by occurredAt across pages', async () => {
     const store = new MemoryStore()
     const huge = Money.fromRaw(2n ** 70n + 1n, USDC, 18)

@@ -1,7 +1,7 @@
 import { csvCell, csvRow } from '../csv.js'
 import type { Money } from '../money/index.js'
 import type { Memo } from '../model/index.js'
-import type { Store } from '../store/index.js'
+import type { AllocationQuery, ExceptionQuery, ExpectationQuery, MovementQuery, Store } from '../store/index.js'
 import { sumAmounts } from '../store/index.js'
 
 export const MOVEMENT_CSV_COLUMNS = [
@@ -96,9 +96,22 @@ export interface RecordCsvOptions {
   readonly pageSize?: number
 }
 
-export interface MovementCsvOptions extends RecordCsvOptions {
+/** The store's list filters, less the paging the export does itself. */
+type ListFilters<Q> = Omit<Q, 'tenantId' | 'ids' | 'afterSeq' | 'order' | 'limit'>
+
+/** Movements, with the filters of `GET /v1/movements`. */
+export interface MovementCsvOptions extends RecordCsvOptions, ListFilters<MovementQuery> {
   readonly includeMemo?: boolean
 }
+
+/** Expectations, with the filters of `GET /v1/expectations`. */
+export interface ExpectationCsvOptions extends RecordCsvOptions, ListFilters<ExpectationQuery> {}
+
+/** Exceptions, with the filters of `GET /v1/exceptions`. */
+export interface ExceptionCsvOptions extends RecordCsvOptions, ListFilters<ExceptionQuery> {}
+
+/** Allocations of one movement or one expectation, or all of them. */
+export interface AllocationCsvOptions extends RecordCsvOptions, Pick<AllocationQuery, 'movementId' | 'expectationId'> {}
 
 type PageQuery = { readonly afterSeq?: number; readonly limit: number }
 
@@ -139,7 +152,7 @@ function memoValue(memo: Memo | null): string | bigint | null {
 }
 
 export async function* movementCsvRows(options: MovementCsvOptions): AsyncGenerator<string> {
-  const { store, tenantId } = options
+  const { store, tenantId, from: _from, to: _to, pageSize: _pageSize, includeMemo: _includeMemo, ...filters } = options
   const columns: readonly string[] = options.includeMemo
     ? [...MOVEMENT_CSV_COLUMNS, MOVEMENT_MEMO_COLUMN, MOVEMENT_ORIGIN_MEMO_COLUMN]
     : MOVEMENT_CSV_COLUMNS
@@ -147,7 +160,7 @@ export async function* movementCsvRows(options: MovementCsvOptions): AsyncGenera
 
   const pageSize = options.pageSize ?? 500
   for await (const page of seqPages(
-    (query) => store.listMovements({ tenantId, ...query }),
+    (query) => store.listMovements({ ...filters, tenantId, ...query }),
     pageSize,
   )) {
     for (const movement of page) {
@@ -195,13 +208,13 @@ export async function* movementCsvRows(options: MovementCsvOptions): AsyncGenera
   }
 }
 
-export async function* expectationCsvRows(options: RecordCsvOptions): AsyncGenerator<string> {
-  const { store, tenantId } = options
+export async function* expectationCsvRows(options: ExpectationCsvOptions): AsyncGenerator<string> {
+  const { store, tenantId, from: _from, to: _to, pageSize: _pageSize, ...filters } = options
   yield csvRow(EXPECTATION_CSV_COLUMNS)
 
   const pageSize = options.pageSize ?? 500
   for await (const page of seqPages(
-    (query) => store.listExpectations({ tenantId, ...query }),
+    (query) => store.listExpectations({ ...filters, tenantId, ...query }),
     pageSize,
   )) {
     const inWindow = page.filter((expectation) => inRange(expectation.createdAt, options))
@@ -243,13 +256,13 @@ export async function* expectationCsvRows(options: RecordCsvOptions): AsyncGener
   }
 }
 
-export async function* exceptionCsvRows(options: RecordCsvOptions): AsyncGenerator<string> {
-  const { store, tenantId } = options
+export async function* exceptionCsvRows(options: ExceptionCsvOptions): AsyncGenerator<string> {
+  const { store, tenantId, from: _from, to: _to, pageSize: _pageSize, ...filters } = options
   yield csvRow(EXCEPTION_CSV_COLUMNS)
 
   const pageSize = options.pageSize ?? 500
   for await (const page of seqPages(
-    (query) => store.listExceptions({ tenantId, ...query }),
+    (query) => store.listExceptions({ ...filters, tenantId, ...query }),
     pageSize,
   )) {
     for (const exception of page) {
@@ -273,11 +286,15 @@ export async function* exceptionCsvRows(options: RecordCsvOptions): AsyncGenerat
   }
 }
 
-export async function* allocationCsvRows(options: RecordCsvOptions): AsyncGenerator<string> {
-  const { store, tenantId } = options
+export async function* allocationCsvRows(options: AllocationCsvOptions): AsyncGenerator<string> {
+  const { store, tenantId, movementId, expectationId } = options
   yield csvRow(ALLOCATION_CSV_COLUMNS)
 
-  const allocations = await store.listAllocations({ tenantId })
+  const allocations = await store.listAllocations({
+    tenantId,
+    ...(movementId === undefined ? {} : { movementId }),
+    ...(expectationId === undefined ? {} : { expectationId }),
+  })
   for (const allocation of allocations) {
     if (!inRange(allocation.createdAt, options)) continue
     yield csvRow([

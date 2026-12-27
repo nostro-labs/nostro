@@ -1204,11 +1204,18 @@
                 "type": "readonly [\"id\", \"movement_id\", \"expectation_id\", \"amount\", \"asset\", \"strategy\", \"score\", \"created_at\"]"
               },
               {
+                "declaration": "export interface AllocationCsvOptions extends RecordCsvOptions, Pick<AllocationQuery, 'movementId' | 'expectationId'> { }",
+                "kind": [
+                  "interface"
+                ],
+                "name": "AllocationCsvOptions"
+              },
+              {
                 "kind": [
                   "function"
                 ],
                 "name": "allocationCsvRows",
-                "type": "(options: RecordCsvOptions) => AsyncGenerator<string>"
+                "type": "(options: AllocationCsvOptions) => AsyncGenerator<string>"
               },
               {
                 "declaration": "export interface AllocationDecision { readonly expectationId: string; readonly amount: Money; }",
@@ -2910,11 +2917,18 @@
                 "name": "ExceptionCode"
               },
               {
+                "declaration": "export interface ExceptionCsvOptions extends RecordCsvOptions, ListFilters<ExceptionQuery> { }",
+                "kind": [
+                  "interface"
+                ],
+                "name": "ExceptionCsvOptions"
+              },
+              {
                 "kind": [
                   "function"
                 ],
                 "name": "exceptionCsvRows",
-                "type": "(options: RecordCsvOptions) => AsyncGenerator<string>"
+                "type": "(options: ExceptionCsvOptions) => AsyncGenerator<string>"
               },
               {
                 "declaration": "export type ExceptionDecision = /** The exception's movement was for these expectations, by reference; amounts are decimal strings. */ { readonly action: 'apply'; readonly allocations: readonly { readonly reference: string; readonly amount?: string; }[]; readonly note: string; } /** The exception's movement is not something to reconcile. */ | { readonly action: 'ignore'; readonly note: string; } /** The exception itself is dealt with; refused if an undecided movement depends on it. */ | { readonly action: 'close'; readonly status?: 'resolved' | 'dismissed'; readonly note: string; };",
@@ -3024,11 +3038,18 @@
                 "type": "(expectation: Expectation) => NewOutboxEvent"
               },
               {
+                "declaration": "export interface ExpectationCsvOptions extends RecordCsvOptions, ListFilters<ExpectationQuery> { }",
+                "kind": [
+                  "interface"
+                ],
+                "name": "ExpectationCsvOptions"
+              },
+              {
                 "kind": [
                   "function"
                 ],
                 "name": "expectationCsvRows",
-                "type": "(options: RecordCsvOptions) => AsyncGenerator<string>"
+                "type": "(options: ExpectationCsvOptions) => AsyncGenerator<string>"
               },
               {
                 "kind": [
@@ -4552,7 +4573,7 @@
                 "name": "MovementConflict"
               },
               {
-                "declaration": "export interface MovementCsvOptions extends RecordCsvOptions { readonly includeMemo?: boolean; }",
+                "declaration": "export interface MovementCsvOptions extends RecordCsvOptions, ListFilters<MovementQuery> { readonly includeMemo?: boolean; }",
                 "kind": [
                   "interface"
                 ],
