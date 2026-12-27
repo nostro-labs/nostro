@@ -115,10 +115,14 @@ function fromBase64(value: string): Uint8Array {
 
 /** Decode one base64 XDR ScVal. Unsupported types throw rather than being guessed. */
 export function decodeScVal(base64: string): DecodedScVal {
-  return decodeFrom(new Reader(fromBase64(base64)))
+  return decodeFrom(new Reader(fromBase64(base64)), 0)
 }
 
-function decodeFrom(reader: Reader): DecodedScVal {
+/** The XDR nesting limit stellar-xdr and the Soroban host use; deeper values never reach the chain. */
+const MAX_DEPTH = 500
+
+function decodeFrom(reader: Reader, depth: number): DecodedScVal {
+  if (depth > MAX_DEPTH) throw new ScValDecodeError(`ScVal nested deeper than ${MAX_DEPTH} levels`)
   const tag = reader.u32()
   switch (tag) {
     case TAG.bool:
@@ -168,7 +172,7 @@ function decodeFrom(reader: Reader): DecodedScVal {
       const count = present === 0 ? 0 : reader.u32()
       if (count > 10_000) throw new ScValDecodeError('unreasonable ScVec length')
       const value: DecodedScVal[] = []
-      for (let i = 0; i < count; i++) value.push(decodeFrom(reader))
+      for (let i = 0; i < count; i++) value.push(decodeFrom(reader, depth + 1))
       return { type: 'vec', value }
     }
     case TAG.map: {
@@ -177,8 +181,8 @@ function decodeFrom(reader: Reader): DecodedScVal {
       if (count > 10_000) throw new ScValDecodeError('unreasonable ScMap length')
       const value: { key: DecodedScVal; value: DecodedScVal }[] = []
       for (let i = 0; i < count; i++) {
-        const key = decodeFrom(reader)
-        const entry = decodeFrom(reader)
+        const key = decodeFrom(reader, depth + 1)
+        const entry = decodeFrom(reader, depth + 1)
         value.push({ key, value: entry })
       }
       return { type: 'map', value }
