@@ -6,6 +6,7 @@
  * store-assigned sequence numbers, the two dumps must say the same thing, and a
  * webhook consumer must carry on from where it was without a resend.
  */
+import { createHash } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { Store } from '@nostro-labs/nostro'
 import {
@@ -262,6 +263,27 @@ export function describeDumpLoadConformance(
       await expect(loadTenant({ store: tampered, source: changed })).rejects.toThrow(/checksum mismatch/)
       expect(await tampered.listMovements({ tenantId: T })).toEqual([])
       expect(await tampered.listExpectations({ tenantId: T })).toEqual([])
+    })
+
+    it("refuses a dump whose rows refer to ids it does not contain, such as another tenant's movement", async () => {
+      const { inserted } = await src.transaction((tx) => tx.insertMovements([{
+        tenantId: OTHER_TENANT, network: 'testnet', source: 'horizon', externalId: 'theirs', account: ACCOUNT, direction: 'credit',
+        kind: 'transfer', amount: usdc('4'), counterparty: PAYER, ledger: 200, txHash: '9'.repeat(64), occurredAt: AT,
+      }]))
+      const theirs = inserted[0]!
+      // A well-formed dump, checksum and counts included, whose one record names that movement.
+      const header = JSON.stringify({ kind: 'header', version: 1, tenantId: T, omittedApiKeys: 0 })
+      const decision = JSON.stringify({ kind: 'decision', data: { movementId: theirs.id, seq: 1, decidedAt: AT.toISOString(), snapshot: {} } })
+      const sha256 = createHash('sha256').update(`${header}\n${decision}\n`, 'utf8').digest('hex')
+      const footer = JSON.stringify({ kind: 'footer', counts: { decision: 1 }, sha256 })
+
+      await expect(loadTenant({ store: src, source: [header, decision, footer].map((l) => `${l}\n`) }))
+        .rejects.toThrow(/refers to movement .* not earlier in the dump/)
+      expect(await src.listDecisions({ tenantId: T })).toEqual([])
+      expect(await src.listDecisions({ tenantId: OTHER_TENANT })).toEqual([])
+      // The owner's own decision for the movement is still free to be made.
+      expect((await reconcile({ store: src, tenantId: OTHER_TENANT })).errors).toEqual([])
+      expect((await src.listDecisions({ tenantId: OTHER_TENANT })).map((d) => d.movementId)).toEqual([theirs.id])
     })
   })
 }

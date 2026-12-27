@@ -671,6 +671,55 @@ export async function* dumpTenant(options: DumpTenantOptions): AsyncIterable<str
   yield JSON.stringify({ kind: 'footer', counts, sha256: hash.digest('hex') }) + '\n'
 }
 
+/**
+ * The ids each record refers to, by the kind of record they name. A load
+ * accepts a reference only to a record earlier in the same dump: the header
+ * tenant is forced onto every row, so an id from anywhere else would tie this
+ * tenant's rows to another tenant's.
+ */
+function referencesOf(record: DumpRecord): readonly (readonly [DumpRecordType, string | null | undefined])[] {
+  switch (record.kind) {
+    case 'account_entity':
+      return [['entity', record.data.entityId]]
+    case 'expectation':
+      return [['schedule', record.data.scheduleId]]
+    case 'movement':
+      return [['entity', record.data.entityId]]
+    case 'allocation':
+    case 'exception':
+      return [['movement', record.data.movementId], ['expectation', record.data.expectationId]]
+    case 'movement_source_record':
+    case 'decision':
+    case 'movement_valuation':
+      return [['movement', record.data.movementId]]
+    case 'internal_transfer_link':
+      return record.data.movementIds.map((id) => ['movement', id] as const)
+    case 'refund_link':
+      return [['movement', record.data.creditMovementId], ['movement', record.data.refundMovementId]]
+    case 'journal_entry':
+      return [
+        ['movement', record.data.movementId],
+        ['expectation', record.data.expectationId],
+        ['journal_entry', record.data.reversesEntryId],
+        ...record.data.lines.flatMap((l) => [['expectation', l.expectationId] as const, ['exception', l.exceptionId] as const]),
+      ]
+    default:
+      return []
+  }
+}
+
+const REFERENCED_KINDS: ReadonlySet<DumpRecordType> = new Set(['entity', 'schedule', 'expectation', 'movement', 'exception', 'journal_entry'])
+
+/** Throws unless every id `record` refers to belongs to a record already read from the dump. */
+function checkReferences(record: DumpRecord, seen: ReadonlyMap<DumpRecordType, Set<string>>): void {
+  for (const [kind, id] of referencesOf(record)) {
+    if (id == null) continue
+    if (seen.get(kind)?.has(id) !== true) {
+      throw new Error(`Invalid dump: a ${record.kind} record refers to ${kind} ${JSON.stringify(id)}, which is not earlier in the dump.`)
+    }
+  }
+}
+
 async function* splitLines(source: AsyncIterable<string> | Iterable<string>): AsyncIterable<string> {
   let buffer = ''
   for await (const chunk of source) {
@@ -713,6 +762,7 @@ export async function loadTenant(options: LoadTenantOptions): Promise<LoadSummar
   hash.update(headerLine, 'utf8')
   const counts: Record<string, number> = {}
   let footer: { kind: 'footer'; counts: Record<string, number>; sha256: string } | null = null
+  const seen = new Map<DumpRecordType, Set<string>>([...REFERENCED_KINDS].map((kind) => [kind, new Set<string>()]))
 
   async function* recordStream(): AsyncIterable<DumpRecord> {
     for (;;) {
@@ -730,7 +780,11 @@ export async function loadTenant(options: LoadTenantOptions): Promise<LoadSummar
         throw new Error(`Unknown dump record kind: ${String(parsed.kind)}`)
       }
       counts[kind] = (counts[kind] ?? 0) + 1
-      yield deserializeRecord(kind, parsed.data, tenantId)
+      const record = deserializeRecord(kind, parsed.data, tenantId)
+      checkReferences(record, seen)
+      const id = (record.data as { id?: unknown }).id
+      if (typeof id === 'string' && REFERENCED_KINDS.has(kind)) seen.get(kind)!.add(id)
+      yield record
     }
     if (footer === null) {
       throw new Error('Dump is incomplete: missing footer line.')
