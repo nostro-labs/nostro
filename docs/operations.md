@@ -201,7 +201,14 @@ steps parse cleanly.
 
 `nostro` keeps multiple tenants in one database. Listing and removing tenants are
 operator-only commands run directly against the database (they are not on
-`StoreReader` and not exposed over the HTTP API):
+`StoreReader` and not exposed over the HTTP API).
+
+Tenants in one database cannot read each other's records, but record numbers (`seq`, and the
+`next`/`after` paging values) are shared by all of them, so a tenant can estimate how busy the
+others are. Give tenants that must not learn even that their own database and `nostro serve`
+process (see SECURITY.md, "Known limitations").
+
+To list them:
 
 ```bash
 nostro tenants --db /var/lib/nostro/nostro.db

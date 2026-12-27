@@ -21,6 +21,18 @@ Report vulnerabilities privately via GitHub's **Report a vulnerability** (Securi
 - **No custody/signing.** `nostro` never holds, requests, or uses secret keys and exposes no transaction-signing API. A compromise of `nostro` cannot directly move funds.
 - **Out of scope.** TLS termination and network perimeter controls; operator webhook receiver security (authn/authz/availability of downstream endpoints beyond signature verification support); malicious or compromised Horizon/RPC inventing payments or omitting history in ways not detectable by on-chain cross-checks; correctness of expectations created by the operator's own systems.
 
+### Known limitations
+
+- **Tenants on one server can estimate each other's volume.** Record numbers (`seq` on events,
+  expectations, exceptions, audit rows, webhook attempts and other records, and the `next` and
+  `after` paging values) are counted across every tenant in a database. A tenant sees only its own
+  records, but the gaps between its numbers show roughly how many records other tenants created in
+  the meantime. No other tenant's data is exposed. If tenants must not learn anything about each
+  other's activity, give each one its own database (and `nostro serve` process). Per-tenant
+  numbering is planned for a release that changes the paging contract.
+- **Row-level security on one PostgreSQL pool** guards against a query that forgets its tenant, not
+  against code that can run its own SQL on that pool. See `packages/store-postgres/README.md`.
+
 ### Components and claims
 
 Each claim has an ID and executable/static proof. Test proofs use `path::describe > test`.
