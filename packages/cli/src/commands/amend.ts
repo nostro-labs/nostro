@@ -1,7 +1,7 @@
 import type { ExpectationChanges, Memo } from '@nostro-labs/nostro'
 import { Money, isAccountId, isValidAccountId } from '@nostro-labs/nostro'
 import type { Args } from '../args.js'
-import { COMMON, UsageError, date, flag, positionals, string, strings, tenant } from '../args.js'
+import { COMMON, CliError, UsageError, date, flag, positionals, string, strings, tenant } from '../args.js'
 import { withBackend } from '../backend.js'
 import type { Command } from '../command.js'
 import { COMMON_HELP } from '../command.js'
@@ -93,7 +93,7 @@ ${COMMON_HELP}`,
 
     const { expectation: amended, paid } = await withBackend(args, io, async (backend) => {
       const e = await backend.getExpectationByReference(tenantId, reference)
-      if (e === null) throw new UsageError(`No expectation ${reference}.`)
+      if (e === null) throw new CliError(`No expectation ${reference}.`)
       const changes: Mutable<ExpectationChanges> = {}
       const rawAmount = string(args, 'amount')
       if (rawAmount !== undefined) {

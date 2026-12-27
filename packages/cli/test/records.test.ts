@@ -391,10 +391,12 @@ describe('nostro resolve', () => {
 
     const store = new SqliteStore({ filename: join(cwd, 'nostro.db') })
     const about = await store.transaction((tx) => tx.openException({ tenantId: 'default', code: 'MEMO_MALFORMED', account: A, detail: 'x' }))
+    // A second, still open one: a closed exception is refused as not open before its action is looked at.
+    const another = await store.transaction((tx) => tx.openException({ tenantId: 'default', code: 'MEMO_MALFORMED', account: A, detail: 'y' }))
     await store.close()
     const closed = await nostro(cwd, ['resolve', about.id, '--close', '--dismiss', '--note', 'seen'])
     expect(closed.stdout).toBe(`Exception ${about.id} (MEMO_MALFORMED) is dismissed.\n`)
-    const noMovement = await nostro(cwd, ['resolve', about.id, '--apply', 'X', '--note', 'n'])
+    const noMovement = await nostro(cwd, ['resolve', another.id, '--apply', 'X', '--note', 'n'])
     expect(noMovement.code).toBe(2)
     expect(noMovement.stderr).toContain('this exception is about no movement')
   })
