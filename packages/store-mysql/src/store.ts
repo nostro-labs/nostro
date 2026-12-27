@@ -3080,6 +3080,12 @@ class MysqlTx extends MysqlReader implements StoreTx {
   }
 }
 
+/** Removes NO_BACKSLASH_ESCAPES from the session's sql_mode and keeps every other mode. */
+type CallbackConnection = { query(sql: string, done: (err: Error | null) => void): void; destroy(): void }
+
+const SESSION_SQL_MODE =
+  "SET SESSION sql_mode = TRIM(BOTH ',' FROM REPLACE(CONCAT(',', @@SESSION.sql_mode, ','), ',NO_BACKSLASH_ESCAPES,', ','))"
+
 /** How many comma-separated clauses a statement has outside parentheses. */
 function topLevelClauses(sql: string): number {
   let depth = 0
@@ -3113,6 +3119,17 @@ export class MysqlStore extends MysqlReader implements MigratableStore, Loadable
     const database = options.database ?? parsed?.database ?? 'nostro'
     const schema = quoteSchema(database)
     const pool = options.pool ?? mysql.createPool(parsed!.config as Parameters<typeof mysql.createPool>[0])
+    // Values are escaped client-side with backslashes, which a server running with
+    // NO_BACKSLASH_ESCAPES would read as plain characters. Commands run in order on a
+    // connection, so this runs before any query of ours.
+    pool.on('connection', (connection) => {
+      // mysql2 passes the callback-style connection here, whatever the promise typings say.
+      const raw = connection as unknown as CallbackConnection
+      // A connection that kept the mode must not be used.
+      raw.query(SESSION_SQL_MODE, (err) => {
+        if (err !== null) raw.destroy()
+      })
+    })
     super(
       schema,
       async (sql, params) => {

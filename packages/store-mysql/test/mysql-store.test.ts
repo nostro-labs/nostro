@@ -660,6 +660,35 @@ if (admin === undefined) {
       expect(schema.ok).toBe(true)
     })
 
+    it('stores quotes and backslashes exactly when the server default has NO_BACKSLASH_ESCAPES', async () => {
+      const database = `nostro_test_${randomUUID().replaceAll('-', '').slice(0, 16)}`
+      databases.push(database)
+      await admin!.query(`CREATE DATABASE ${quote(database)} CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin`)
+      const pool = mysql.createPool(url!)
+      // Stands in for a server whose global sql_mode has the flag: it is set on each new
+      // connection before the store's own handler runs.
+      pool.on('connection', (connection) => {
+        const raw = connection as unknown as { query(sql: string, done: () => void): void }
+        raw.query("SET SESSION sql_mode = CONCAT(@@SESSION.sql_mode, ',NO_BACKSLASH_ESCAPES')", () => undefined)
+      })
+      const store = new MysqlStore({ pool, database })
+      try {
+        await store.migrate()
+        const [modes] = await pool.query<RowDataPacket[]>('SELECT @@SESSION.sql_mode AS mode')
+        expect(String(modes[0]!.mode)).not.toContain('NO_BACKSLASH_ESCAPES')
+        const detail = "it's a \\' backslash \\\\ and quote ' end"
+        await store.transaction((tx) =>
+          tx.openException({ tenantId: 't', code: 'MEMO_MISSING', account: `G${'A'.repeat(55)}`, detail }),
+        )
+        const [opened] = await store.listExceptions({ tenantId: 't' })
+        expect(opened!.detail).toBe(detail)
+        expect(await store.listExceptions({ tenantId: 'u' })).toEqual([])
+      } finally {
+        await store.close()
+        await pool.end()
+      }
+    })
+
     it('gives a clear error when trigger privilege is missing (#225)', async () => {
       // Simulate errno 1419 by monkey-patching the connection query to throw it
       // only for CREATE TRIGGER statements before any DDL has changed the database.
