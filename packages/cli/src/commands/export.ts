@@ -385,9 +385,6 @@ Dates are 2026-10-31 (midnight UTC) or an instant with its offset, 2026-10-31T17
       throw new UsageError('--format must be csv, ofx, quickbooks, xero or beancount.')
     }
     const decimalsArg = string(args, 'decimals') === undefined ? undefined : integer(args, 'decimals', 7, 0, 38)
-    if (decimalsArg !== undefined && !['csv', 'quickbooks', 'xero'].includes(format)) {
-      throw new UsageError('--decimals only applies to csv, quickbooks and xero exports.')
-    }
     const ofxAccount = string(args, 'account')
     const assetArg = string(args, 'asset')
     const ofxCurrency = string(args, 'currency')
@@ -395,51 +392,60 @@ Dates are 2026-10-31 (midnight UTC) or an instant with its offset, 2026-10-31T17
     const entityArg = string(args, 'entity')
     const dimensions = strings(args, 'dimension')
     if (dimensions.length > 0) assertDimensionColumns(dimensions)
-    if (format === 'ofx') {
-      if (ofxAccount === undefined) throw new UsageError('--format ofx requires --account <G...>.')
-      if (assetArg === undefined) throw new UsageError('--format ofx requires --asset <id>.')
-      if (from === undefined || to === undefined) throw new UsageError('--format ofx requires --from and --to.')
-    } else {
-      if (ofxAccount !== undefined || ofxCurrency !== undefined || ofxNetwork !== undefined) {
-        throw new UsageError('--account, --network and --currency only apply to OFX exports.')
-      }
-      if (assetArg !== undefined && format !== 'quickbooks' && format !== 'xero' && format !== 'csv') {
-        throw new UsageError('--asset only applies to ofx, csv, quickbooks and xero exports.')
-      }
-      if (assetArg !== undefined && format === 'csv' && !flag(args, 'in-reporting-currency')) {
-        throw new UsageError('--asset with csv only applies when --in-reporting-currency is set (to specify the reporting currency).')
-      }
-    }
     const assetId = assetArg === undefined ? undefined : parseAsset(assetArg)
     const accountMapPath = string(args, 'account-map')
     const commodityMapPath = string(args, 'commodity-map')
     const taxRate = string(args, 'tax-rate')
-    if ((format === 'quickbooks' || format === 'xero') && accountMapPath === undefined) {
-      throw new UsageError(`--format ${format} requires --account-map <file>.`)
-    }
-    if (format !== 'quickbooks' && format !== 'xero' && accountMapPath !== undefined) {
-      throw new UsageError('--account-map only applies to quickbooks and xero exports.')
-    }
-    if (format === 'beancount' && commodityMapPath === undefined) {
-      throw new UsageError('--format beancount requires --commodity-map <file>.')
-    }
-    if (format !== 'beancount' && commodityMapPath !== undefined) {
-      throw new UsageError('--commodity-map only applies to beancount exports.')
-    }
-    if (format !== 'xero' && taxRate !== undefined) {
-      throw new UsageError('--tax-rate only applies to xero exports.')
-    }
-
     const inReportingCurrency = flag(args, 'in-reporting-currency')
-    if (inReportingCurrency && !['csv', 'quickbooks', 'xero'].includes(format)) {
-      throw new UsageError('--in-reporting-currency only applies to csv, quickbooks and xero exports.')
+    /** Refuses an option the format does not take, and a missing one it needs. */
+    const checkFormat = (format: string): void => {
+      if (decimalsArg !== undefined && !['csv', 'quickbooks', 'xero'].includes(format)) {
+        throw new UsageError('--decimals only applies to csv, quickbooks and xero exports.')
+      }
+      if (format === 'ofx') {
+        if (ofxAccount === undefined) throw new UsageError('--format ofx requires --account <G...>.')
+        if (assetArg === undefined) throw new UsageError('--format ofx requires --asset <id>.')
+        if (from === undefined || to === undefined) throw new UsageError('--format ofx requires --from and --to.')
+      } else {
+        if (ofxAccount !== undefined || ofxCurrency !== undefined || ofxNetwork !== undefined) {
+          throw new UsageError('--account, --network and --currency only apply to OFX exports.')
+        }
+        if (assetArg !== undefined && format !== 'quickbooks' && format !== 'xero' && format !== 'csv') {
+          throw new UsageError('--asset only applies to ofx, csv, quickbooks and xero exports.')
+        }
+        if (assetArg !== undefined && format === 'csv' && !inReportingCurrency) {
+          throw new UsageError('--asset with csv only applies when --in-reporting-currency is set (to specify the reporting currency).')
+        }
+      }
+      if ((format === 'quickbooks' || format === 'xero') && accountMapPath === undefined) {
+        throw new UsageError(`--format ${format} requires --account-map <file>.`)
+      }
+      if (format !== 'quickbooks' && format !== 'xero' && accountMapPath !== undefined) {
+        throw new UsageError('--account-map only applies to quickbooks and xero exports.')
+      }
+      if (format === 'beancount' && commodityMapPath === undefined) {
+        throw new UsageError('--format beancount requires --commodity-map <file>.')
+      }
+      if (format !== 'beancount' && commodityMapPath !== undefined) {
+        throw new UsageError('--commodity-map only applies to beancount exports.')
+      }
+      if (format !== 'xero' && taxRate !== undefined) {
+        throw new UsageError('--tax-rate only applies to xero exports.')
+      }
+      if (inReportingCurrency && !['csv', 'quickbooks', 'xero'].includes(format)) {
+        throw new UsageError('--in-reporting-currency only applies to csv, quickbooks and xero exports.')
+      }
+      if (inReportingCurrency && format === 'csv' && assetArg === undefined) {
+        throw new UsageError('--in-reporting-currency with csv requires --asset <reporting-currency-id>.')
+      }
+      if (inReportingCurrency && (format === 'quickbooks' || format === 'xero') && assetArg === undefined) {
+        throw new UsageError(`--in-reporting-currency with ${format} requires --asset <reporting-currency-id>.`)
+      }
     }
-    if (inReportingCurrency && format === 'csv' && assetArg === undefined) {
-      throw new UsageError('--in-reporting-currency with csv requires --asset <reporting-currency-id>.')
-    }
-    if (inReportingCurrency && (format === 'quickbooks' || format === 'xero') && assetArg === undefined) {
-      throw new UsageError(`--in-reporting-currency with ${format} requires --asset <reporting-currency-id>.`)
-    }
+    const destination = string(args, 'destination')
+    // A destination's first batch fixes its format: without --format, that format is checked once known.
+    const formatFromBatches = destination !== undefined && formatArg === undefined && !showBatches
+    if (!formatFromBatches) checkFormat(format)
 
     // Parse --price ASSET=decimal entries.
     const manualPrices: ManualPrice[] = []
@@ -460,7 +466,6 @@ Dates are 2026-10-31 (midnight UTC) or an instant with its offset, 2026-10-31T17
     const force = flag(args, 'force')
     if (output === undefined && force) throw new UsageError('--force only applies with --output.')
 
-    const destination = string(args, 'destination')
     const batchArg = string(args, 'batch') === undefined ? undefined : integer(args, 'batch', 1, 1, Number.MAX_SAFE_INTEGER)
     if (destination !== undefined) {
       if (from !== undefined || to !== undefined) {
@@ -572,6 +577,14 @@ Dates are 2026-10-31 (midnight UTC) or an instant with its offset, 2026-10-31T17
       const accountMap = accountMapPath === undefined ? undefined : await readMap(accountMapPath, io.cwd, 'account')
       const commodityMap = commodityMapPath === undefined ? undefined : await readMap(commodityMapPath, io.cwd, 'commodity')
       let entityId = entityArg
+      /** Checks the options against the format the destination's batches fixed, naming a missing map. */
+      const checkBatchFormat = (fixedBy: string, suffix = '') => {
+        const missing = format === 'beancount'
+          ? (commodityMapPath === undefined ? '--commodity-map' : undefined)
+          : format === 'quickbooks' || format === 'xero' ? (accountMapPath === undefined ? '--account-map' : undefined) : undefined
+        if (missing !== undefined) throw new UsageError(`${fixedBy}; pass ${missing} <file>${suffix}.`)
+        checkFormat(format)
+      }
 
       const journalParts = (range: { afterSeq?: number; throughSeq?: number }): { parts: AsyncIterable<Part>; noun: string } => {
         const decimals = decimalsArg ?? (format === 'quickbooks' || format === 'xero' ? 2 : undefined)
@@ -665,6 +678,7 @@ Dates are 2026-10-31 (midnight UTC) or an instant with its offset, 2026-10-31T17
           if (formatArg !== undefined && formatArg !== batch.format) throw new UsageError(`Batch ${batchArg} of ${destination} is ${batch.format}, not ${formatArg}.`)
           if (entityArg !== undefined && entityArg !== batch.entityId) throw new UsageError(`Batch ${batchArg} of ${destination} is for entity ${batch.entityId ?? '(all)'}.`)
           format = batch.format
+          if (formatFromBatches) checkBatchFormat(`Batch ${batchArg} of ${destination} is ${format}`, ' to write it again')
           entityId = batch.entityId ?? undefined
           const { parts, noun } = journalParts({ afterSeq: batch.firstSeq - 1, throughSeq: batch.lastSeq })
           const written = await emit(parts, output, force, io)
@@ -685,6 +699,7 @@ Dates are 2026-10-31 (midnight UTC) or an instant with its offset, 2026-10-31T17
           }
           format = fixed.format
         }
+        if (formatFromBatches) checkBatchFormat(fixed === undefined ? '' : `${destination} receives ${format} (batch ${fixed.number})`)
         const last = batches.at(-1)
         const afterSeq = last?.lastSeq ?? 0
         const throughSeq = await lastSeq(store, tenantId, afterSeq)

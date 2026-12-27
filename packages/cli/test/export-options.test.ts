@@ -376,6 +376,50 @@ describe('export batches: marks, refusals and listings', () => {
     expect(rows(again.stdout)).toHaveLength(3)
   })
 
+  it('takes the format of a quickbooks, xero or beancount destination from its batches, and names a missing map', async () => {
+    const cwd = await migrated()
+    await receipt(cwd, '2026-10-05', '10')
+    writeFileSync(join(cwd, 'map.json'), JSON.stringify({ 'assets:wallet': 'Wallet', 'income:sales': 'Sales' }))
+    writeFileSync(join(cwd, 'c.json'), JSON.stringify({ [USDC]: 'USDC' }))
+    const cases = [['quickbooks', ['--account-map', 'map.json']], ['xero', ['--account-map', 'map.json']], ['beancount', ['--commodity-map', 'c.json']]] as const
+    for (const [format, map] of cases) {
+      const first = await nostro(cwd, ['export', '--destination', format, '--format', format, ...map, '--output', `${format}-1.txt`])
+      expect(first.code, first.stderr).toBe(0)
+      const written = readFileSync(join(cwd, `${format}-1.txt`), 'utf8')
+
+      // The batch fixes the format; the map is not stored with it.
+      const missing = await nostro(cwd, ['export', '--destination', format, '--batch', '1'])
+      expect(missing, format).toMatchObject({ code: 2, stdout: '', stderr: expect.stringContaining(`Batch 1 of ${format} is ${format}; pass ${map[0]} <file> to write it again.`) })
+      for (const extra of [[], ['--format', format]]) {
+        const again = await nostro(cwd, ['export', '--destination', format, '--batch', '1', ...extra, ...map, '--output', `${format}-again.txt`, '--force'])
+        expect(again.code, `${format} ${extra.join(' ')}: ${again.stderr}`).toBe(0)
+        expect(readFileSync(join(cwd, `${format}-again.txt`), 'utf8'), format).toBe(written)
+      }
+      // Options the batch's format does not take are still refused.
+      const wrong = format === 'beancount' ? ['--account-map', 'map.json'] : ['--commodity-map', 'c.json']
+      expect((await nostro(cwd, ['export', '--destination', format, '--batch', '1', ...map, ...wrong])).stderr, format).toMatch(/only applies to/)
+    }
+    expect((await nostro(cwd, ['export', '--destination', 'quickbooks', '--batch', '1', '--account-map', 'map.json', '--tax-rate', '0'])).stderr)
+      .toContain('--tax-rate only applies to xero exports.')
+
+    // The next batch of each destination, likewise; nothing is claimed by a refused run.
+    await receipt(cwd, '2026-10-06', '1')
+    for (const [format, map] of cases) {
+      const refused = await nostro(cwd, ['export', '--destination', format])
+      expect(refused, format).toMatchObject({ code: 2, stdout: '', stderr: expect.stringContaining(`${format} receives ${format} (batch 1); pass ${map[0]} <file>.`) })
+    }
+    const listed = async () => (JSON.parse((await nostro(cwd, ['export', '--batches', '--json'])).stdout) as { destination: string; number: number }[])
+      .map((b) => `${b.destination} ${b.number}`).sort()
+    expect(await listed()).toEqual(['beancount 1', 'quickbooks 1', 'xero 1'])
+    for (const [format, map] of cases) {
+      const next = await nostro(cwd, ['export', '--destination', format, ...map, '--output', `${format}-2.txt`])
+      expect(next.code, `${format}: ${next.stderr}`).toBe(0)
+    }
+    expect(await listed()).toEqual(['beancount 1', 'beancount 2', 'quickbooks 1', 'quickbooks 2', 'xero 1', 'xero 2'])
+    // A destination with no batch yet is csv unless --format says otherwise.
+    expect((await nostro(cwd, ['export', '--destination', 'fresh', '--account-map', 'map.json'])).stderr).toContain('--account-map only applies to quickbooks and xero exports.')
+  })
+
   it('prints the full command to write a claimed Beancount batch again', async () => {
     const cwd = await migrated()
     await receipt(cwd, '2026-10-05', '10')
