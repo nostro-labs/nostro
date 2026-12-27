@@ -511,14 +511,13 @@ class ApiBackend implements Backend {
     }
     const first = await this.client.listExpectations(query).page()
     const rows = await this.collect(first, filter.limit, (after) => this.client.listExpectations({ ...query, after }).page())
-    return rows.map((e) => expectationFromJson(e))
+    return rows.map((e) => expectationFromJson(e, filter.tenantId))
   }
 
   async getExpectation(tenantId: string, id: string): Promise<Expectation | null> {
-    void tenantId
     try {
       const detail = await this.client.getExpectation(id)
-      return expectationFromJson((detail as { expectation: unknown }).expectation as never)
+      return expectationFromJson((detail as { expectation: unknown }).expectation as never, tenantId)
     } catch (err) {
       if (typeof err === 'object' && err !== null && (err as { status?: number }).status === 404) return null
       throw problemError(err)
@@ -526,10 +525,10 @@ class ApiBackend implements Backend {
   }
 
   async getExpectationByReference(tenantId: string, reference: string): Promise<Expectation | null> {
-    void tenantId
+    // The key decides the tenant on the server; the record is the one of the tenant asked for, as in a local store.
     try {
       const detail = await this.client.getExpectationByReference({ reference })
-      return expectationFromJson((detail as { expectation: unknown }).expectation as never)
+      return expectationFromJson((detail as { expectation: unknown }).expectation as never, tenantId)
     } catch (err) {
       if (typeof err === 'object' && err !== null && (err as { status?: number }).status === 404) return null
       throw problemError(err)
@@ -575,18 +574,17 @@ class ApiBackend implements Backend {
 
   async createExpectation(input: NewExpectation): Promise<Expectation> {
     try {
-      return expectationFromJson(await this.client.createExpectation(this.toCreateBody(input)))
+      return expectationFromJson(await this.client.createExpectation(this.toCreateBody(input)), input.tenantId)
     } catch (err) {
       throw problemError(err)
     }
   }
 
   async cancelExpectation(tenantId: string, reference: string, reason: string): Promise<{ expectation: Expectation; paid: Money }> {
-    void tenantId
     const current = await this.getExpectationByReference(tenantId, reference)
     if (current === null) throw new CliError(`No expectation ${reference}.`)
     try {
-      const cancelled = expectationFromJson(await this.client.cancelExpectation(current.id, { reason }) as never)
+      const cancelled = expectationFromJson(await this.client.cancelExpectation(current.id, { reason }) as never, tenantId)
       return { expectation: cancelled, paid: Money.zero(cancelled.amount.asset, cancelled.amount.decimals) }
     } catch (err) {
       throw problemError(err)
@@ -594,7 +592,6 @@ class ApiBackend implements Backend {
   }
 
   async amendExpectation(tenantId: string, reference: string, reason: string, changes: ExpectationChanges): Promise<{ expectation: Expectation; paid: Money }> {
-    void tenantId
     const current = await this.getExpectationByReference(tenantId, reference)
     if (current === null) throw new CliError(`No expectation ${reference}.`)
     const body: Record<string, unknown> = { reason }
@@ -606,7 +603,7 @@ class ApiBackend implements Backend {
     if (changes.expiresAt !== undefined) body.expiresAt = changes.expiresAt === null ? null : changes.expiresAt.toISOString()
     if (changes.metadata !== undefined) body.metadata = { ...changes.metadata }
     try {
-      const amended = expectationFromJson(await this.client.amendExpectation(current.id, body as never) as never)
+      const amended = expectationFromJson(await this.client.amendExpectation(current.id, body as never) as never, tenantId)
       const allocations = await this.listAllocations(tenantId, amended.id)
       return { expectation: amended, paid: sumAmounts(allocations.map((a) => a.amount), amended.amount) }
     } catch (err) {
@@ -665,13 +662,12 @@ class ApiBackend implements Backend {
   }
 
   async getException(tenantId: string, id: string): Promise<ExceptionDetailResult | null> {
-    void tenantId
     try {
       const detail = await this.client.getException(id) as unknown as { exception: unknown; movement: unknown | null; expectation: unknown | null }
       return {
         exception: exceptionFromJson(detail.exception as never),
         movement: detail.movement == null ? null : movementFromJson(detail.movement as never),
-        expectation: detail.expectation == null ? null : expectationFromJson(detail.expectation as never),
+        expectation: detail.expectation == null ? null : expectationFromJson(detail.expectation as never, tenantId),
       }
     } catch (err) {
       if (typeof err === 'object' && err !== null && (err as { status?: number }).status === 404) return null

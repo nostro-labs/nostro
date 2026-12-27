@@ -208,6 +208,22 @@ describe('nostro import --api', () => {
     expect((await references()).filter((r) => r.startsWith('NEG-'))).toEqual(['NEG-1'])
   })
 
+  it('skips every row a second run finds recorded, and a row repeated in the file', async () => {
+    const cwd = workspace()
+    const csv = `${HEADER}\nRE-1,${A},5,,,,,,,\nRE-2,${A},6,debit,43,hello,${B},2026-02-01,2026-03-01,v\nRE-2,${A},6,debit,43,hello,${B},2026-02-01,2026-03-01,v\n`
+    const first = await nostro(cwd, ['import', file(cwd, 're.csv', csv), '--api', api, '--json'], { env })
+    expect(first.code, first.stdout + first.stderr).toBe(0)
+    expect(JSON.parse(first.stdout)).toMatchObject({ created: 2, skipped: 1, conflicts: [], refused: [] })
+    const again = await nostro(cwd, ['import', 're.csv', '--api', api, '--json'], { env })
+    expect(again.code, again.stdout + again.stderr).toBe(0)
+    expect(JSON.parse(again.stdout)).toMatchObject({ created: 0, skipped: 3, conflicts: [], refused: [] })
+    // A row that really differs is still a conflict.
+    const changed = await nostro(cwd, ['import', file(cwd, 're2.csv', `${HEADER}\nRE-1,${A},7,,,,,,,\n`), '--api', api, '--json'], { env })
+    expect(changed.code).toBe(1)
+    expect(JSON.parse(changed.stdout).conflicts).toEqual([{ line: 2, reference: 'RE-1', reason: 'differs in amount; the recorded expectation is unchanged' }])
+    expect((await references()).filter((r) => r.startsWith('RE-'))).toEqual(['RE-1', 'RE-2'])
+  })
+
   it('imports, then reports a muxed id the server already gave to another row', async () => {
     const cwd = workspace()
     const ok = await nostro(cwd, ['import', file(cwd, 'c.csv', `reference,account,amount\nAPI-3,${A},5\nAPI-4,${A},6\n`), '--api', api], { env })
