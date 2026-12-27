@@ -80,6 +80,26 @@ describe('nostro review', () => {
     expect(await openCount(cwd)).toBe(1)
   })
 
+  it('applies part of a payment to a candidate the engine found, re-asking on a bad pick or amount', async () => {
+    // Two invoices whose references both match the memo: an AMBIGUOUS_MATCH with two candidates.
+    const h = new FakeHorizon()
+    h.payment(10, B, A, '25', { memo: 'inv 1' })
+    const cwd = await migrated()
+    for (const reference of ['INV-1', 'INV1']) await nostro(cwd, ['expect', reference, '--account', A, '--amount', '25'])
+    await nostro(cwd, ['sync', '--account', A], { fetch: h.fetch })
+    await nostro(cwd, ['reconcile'])
+    const run = await review(cwd, ['x', 'a', '3', '1', 'ten', '10', '', 'split with INV1', 'q'])
+    expect(run.code).toBe(0)
+    expect(run.stdout).toContain('AMBIGUOUS_MATCH  open')
+    expect(run.stdout).toMatch(/1\. INV-1  owing 25\.0000000 native  score \d\.\d\d/)
+    expect(run.stdout).toContain('Choose one of the letters shown.\n')
+    expect(run.stdout).toContain('Type a number from 1 to 2.\n')
+    expect(run.stdout).toContain('An amount is digits, optionally with a decimal point, e.g. 25 or 25.5.\n')
+    expect(run.stdout).toContain('A note is required.\n')
+    expect(run.stdout).toMatch(/Applied 10\.0000000 XLM\.\nMovement \S+ is now partial\.\nException \S+ \(AMBIGUOUS_MATCH\) is resolved\.\nStill open: PARTIAL_UNRESOLVED for 15\.0000000 XLM\.\n/)
+    expect(run.stdout).toMatch(/Reviewed \d, decided 1\.\n$/)
+  })
+
   it('prints a hostile memo escaped, never raw', async () => {
     const cwd = await withOpenException('a\u0007b')
     const run = await review(cwd, ['q'])

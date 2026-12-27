@@ -165,6 +165,36 @@ describe('remote mode', () => {
     }
   })
 
+  it('prints the same filtered lists, and the same exception, expectation and transaction, in both modes', async () => {
+    const { local, apiDir, server, key } = await pair()
+    try {
+      const [exception] = JSON.parse((await nostro(local, ['exceptions', '--json'])).stdout) as { id: string }[]
+      const [expectation] = JSON.parse((await nostro(local, ['expectations', '--json', '--limit', '1'])).stdout) as { id: string }[]
+      const filters = ['--account', A, '--asset', 'native', '--direction', 'credit', '--min-amount', '0.5', '--max-amount', '100', '--decimals', '7']
+      for (const argv of [
+        ['expectations', ...filters, '--status', 'open,partially_paid', '--order', 'desc', '--limit', '3', '--json'],
+        ['expectations', '--asset', 'native', '--amount', '25', '--reference-prefix', 'INV', '--status', 'settled'],
+        ['expectations', '--overdue', '--due-from', '2000-01-01', '--due-to', '2100-01-01', '--after', '1'],
+        ['movements', ...filters, '--order', 'newest', '--payer', B, '--kind', 'transfer', '--json'],
+        ['movements', '--asset', 'native', '--amount', '30', '--from', '2000-01-01', '--to', '2100-01-01', '--from-ledger', '1', '--to-ledger', '100', '--after', '0', '--order', 'asc'],
+        ['show', exception!.id],
+        ['show', exception!.id, '--json'],
+        ['show', expectation!.id],
+        ['show', 'INV-1', '--json'],
+        ['show', '00000000-0000-4000-8000-000000000000'],
+        ['show', 'f'.repeat(64)],
+      ]) {
+        const a = await nostro(local, argv)
+        const b = await nostro(apiDir, [...argv, '--api', server.address], { env: key })
+        expect(b.code, argv.join(' ')).toBe(a.code)
+        expect(b.stdout, argv.join(' ')).toBe(a.stdout)
+        expect(b.stderr, argv.join(' ')).toBe(a.stderr)
+      }
+    } finally {
+      await server.stop()
+    }
+  })
+
   it('runs cancel/amend/import in remote mode with same result as local', async () => {
     const local = await migrated()
     const apiDir = workspace()
@@ -193,10 +223,13 @@ describe('remote mode', () => {
   it('runs a scripted remote review and handles a concurrent decision', async () => {
     const local = await migrated()
     await nostro(local, ['expect', 'INV-1', '--account', A, '--amount', '25', '--asset', 'native'])
+    await nostro(local, ['expect', 'INV1', '--account', A, '--amount', '25', '--asset', 'native'])
     const { FakeHorizon } = await import('nostro-testkit')
     const h = new FakeHorizon()
-    // partial match (has candidate) and unmatched (no candidate)
-    h.payment(10, B, A, '30', { memo: 'INV-1' })
+    // ambiguous match (two candidates that both still owe) and unmatched (no candidate).
+    // A payment of 30 against INV-1 alone would allocate 25 and leave an OVERPAYMENT
+    // whose only candidate owes nothing, so there would be nothing to apply.
+    h.payment(10, B, A, '25', { memo: 'inv 1' })
     h.payment(11, B, A, '7', { memo: 'INV-11' })
     const synced = await nostro(local, ['sync', '--account', A], { fetch: h.fetch })
     expect(synced.code).toBe(0)
@@ -207,7 +240,7 @@ describe('remote mode', () => {
     const server = await startServe(apiDir, [], { env: { NOSTRO_API_KEYS: `default:${SERVE_KEY}` } })
     const key = { NOSTRO_API_KEY: SERVE_KEY }
     try {
-      // Script: first exception is partial with candidate -> apply candidate 1, full amount, note.
+      // Script: first exception is ambiguous with candidates -> apply candidate 1, full amount, note.
       // second has no candidates -> ignore with note. then quit if any remain.
       const answers = ['a', '1', '', 'ok', 'i', 'ignored', 'q']
       let out = ''
