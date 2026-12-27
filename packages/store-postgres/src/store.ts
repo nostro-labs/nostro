@@ -231,7 +231,7 @@ import type {
   RewindRow,
 } from './rows.js'
 import { memoColumns, storedOpeningBalance, toAccountEntity, toAccountOpening, toAllocation, toClaimableBalance, toDecisionRecord, toDeliveryAttempt, toEntity, toEvent, toException, toExpectation, toInternalTransferLink, toJournalEntry, toMovement, toMovementConfirmation, toRewind, toSchedule, toTokenRegistration, toValuation } from './rows.js'
-import { MIGRATIONS, MIGRATION_CHECKSUMS, isAcceptedMigrationChecksum, quoteSchema, rlsPolicySql, RLS_BYPASS_SETTING, RLS_TENANT_SETTING } from './schema.js'
+import { MIGRATIONS, MIGRATION_CHECKSUMS, isAcceptedMigrationChecksum, quoteSchema, rlsPolicySql, RLS_TENANT_SETTING } from './schema.js'
 
 export interface PostgresRlsOptions {
   /** Enable per-tenant isolation. Off by default. */
@@ -3249,7 +3249,6 @@ export class PostgresStore extends PgReader implements MigratableStore, Loadable
     const client = await this.pool.connect()
     try {
       await client.query('BEGIN')
-      await client.query('SELECT set_config($1, $2, true)', [RLS_BYPASS_SETTING, 'on'])
       await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`nostro:migrate:${this.schema}`])
       await client.query(`CREATE SCHEMA IF NOT EXISTS ${this.s}`)
       await client.query(
@@ -3322,7 +3321,6 @@ export class PostgresStore extends PgReader implements MigratableStore, Loadable
       const tempQuoted = quoteSchema(tempSchema)
       await client.query('BEGIN')
       try {
-        await client.query('SELECT set_config($1, $2, true)', [RLS_BYPASS_SETTING, 'on'])
         await client.query(`CREATE SCHEMA ${tempQuoted}`)
         await client.query(
           `CREATE TABLE ${tempQuoted}.migrations (

@@ -42,12 +42,13 @@ Pass `pool` instead of `connectionString` to share a pool you manage; the store 
 
 ## Row-level security (opt-in)
 
-The last migration enables and **forces** RLS on every tenant-scoped table. The `migrations` table is
-global and unforced. Two policies govern each tenant table: one requires
-`tenant_id = current_setting('nostro.tenant', true)` for both `USING` and `WITH CHECK`, and a narrow
-migration policy permits access only while `nostro.migrate_bypass = 'on'`. A third policy keeps
-owner access working, since `FORCE` also applies to the owner; never grant the app role membership
-in the owner role. `migrate()` sets the bypass GUC inside its own transaction; nothing else does.
+The migrations enable and **force** RLS on every tenant-scoped table. The `migrations`, `networks`
+and `token_registrations` tables are shared by every tenant and unforced. Two policies govern each
+tenant table: one requires `tenant_id = current_setting('nostro.tenant', true)` for both `USING` and
+`WITH CHECK`, and the other keeps owner access working, since `FORCE` also applies to the owner;
+never grant the app role membership in the owner role. `migrate()` runs as the pool's login role and
+relies on that owner policy, so run it as the schema owner. (Earlier releases also had a migration
+policy opened by a session setting; any session could set it, so a migration drops it.)
 `tenant_removals`, the record of removed tenants, has RLS forced with the owner policy alone: it
 outlives the tenant it names, so the app role reads and writes none of it, and `removeTenant` runs
 as the pool's login role.
@@ -91,5 +92,24 @@ its use run as the pool's login role, which must own the tables (or bypass RLS) 
 anything. Inside a tenant they see only that tenant's keys. `forTenant(id)` binds the tenant for reads and for `transaction`. Keep
 `tenantSetting` at its default unless the policies were retargeted by `migrate()` with the same
 value; only lowercase letters, digits, `_` and `.` are accepted.
+
+### What RLS does and does not isolate
+
+The store adopts the app role with `SET LOCAL ROLE` on connections that log in as a more privileged
+role, and runs the API-key paths with `SET LOCAL ROLE NONE`. Any SQL that runs on those connections
+can do the same, so RLS on this pool protects against a query that forgets its tenant, not against
+someone who can run their own SQL there. For isolation against that, serve tenant traffic from a pool
+whose **login** role is the `NOBYPASSRLS` app role itself, with no membership in the owner role, and
+run migrations, API-key lookups by digest, key listing and tenant removal from a separate operator
+pool that logs in as the owner.
+
+Two transaction-local settings relax the append-only triggers:
+
+- `nostro.tenant_removal` lets `removeTenant` delete a tenant's journal, events, API-write audit and
+  charts. The triggers honour it only for the table owner (or a member or superuser), so the app role
+  cannot use it.
+- `nostro.event_prune` lets `pruneEventsBefore` delete old events, and it runs as the app role. Any
+  session that can delete from `events` can set it; under RLS that reaches only its own tenant's
+  events. Treat it as a guard against accidental deletes, not as access control.
 
 **Status:** 0.1.0, early: tested, and run against real testnet accounts, but the API may change before 1.0.

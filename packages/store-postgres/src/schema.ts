@@ -104,10 +104,15 @@ export const TENANT_TABLES = [
 ] as const
 
 export const RLS_TENANT_SETTING = 'nostro.tenant'
-export const RLS_BYPASS_SETTING = 'nostro.migrate_bypass'
+/** The setting the dropped migration policies trusted. Nothing sets it any more. */
+const RLS_BYPASS_SETTING = 'nostro.migrate_bypass'
 
-/** Idempotent RLS policy statements, also used to retarget a custom tenant setting. */
-export function rlsPolicySql(
+/**
+ * The policies as the migrations that already ran created them, with a migration
+ * policy keyed to a setting any session could turn on. Frozen: the migrations'
+ * checksums depend on this text. A later migration drops those policies.
+ */
+function legacyRlsPolicySql(
   schema: string,
   setting: string = RLS_TENANT_SETTING,
   tables: readonly string[] = TENANT_TABLES,
@@ -126,6 +131,32 @@ export function rlsPolicySql(
     CREATE POLICY ${table}_migrate ON ${schema}.${table} FOR ALL
       USING (current_setting('${RLS_BYPASS_SETTING}', true) = 'on')
       WITH CHECK (current_setting('${RLS_BYPASS_SETTING}', true) = 'on');
+    -- FORCE RLS also applies to the owner. Keep legacy (non-opted-in) access
+    -- working for the owner; the app role must not be a member of the owner.
+    DROP POLICY IF EXISTS ${table}_owner ON ${schema}.${table};
+    CREATE POLICY ${table}_owner ON ${schema}.${table} FOR ALL
+      USING (pg_has_role(current_user, (SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid = '${schema}.${table}'::regclass), 'USAGE'))
+      WITH CHECK (pg_has_role(current_user, (SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid = '${schema}.${table}'::regclass), 'USAGE'));
+  `).join('\n')
+}
+
+/** Idempotent RLS policy statements, also used to retarget a custom tenant setting. */
+export function rlsPolicySql(
+  schema: string,
+  setting: string = RLS_TENANT_SETTING,
+  tables: readonly string[] = TENANT_TABLES,
+): string {
+  if (!/^[a-z_][a-z0-9_.]*$/.test(setting)) {
+    throw new Error(`Invalid tenant setting ${JSON.stringify(setting)}: use lowercase letters, digits, _ and .`)
+  }
+  return tables.map((table) => `
+    ALTER TABLE ${schema}.${table} ENABLE ROW LEVEL SECURITY;
+    ALTER TABLE ${schema}.${table} FORCE ROW LEVEL SECURITY;
+    DROP POLICY IF EXISTS ${table}_tenant ON ${schema}.${table};
+    CREATE POLICY ${table}_tenant ON ${schema}.${table} FOR ALL
+      USING (tenant_id = current_setting('${setting}', true))
+      WITH CHECK (tenant_id = current_setting('${setting}', true));
+    DROP POLICY IF EXISTS ${table}_migrate ON ${schema}.${table};
     -- FORCE RLS also applies to the owner. Keep legacy (non-opted-in) access
     -- working for the owner; the app role must not be a member of the owner.
     DROP POLICY IF EXISTS ${table}_owner ON ${schema}.${table};
@@ -194,6 +225,18 @@ const EXCEPTION_CODES = list([
 ])
 
 /** Each migration is a function of the quoted schema name. */
+/** Every table that had a migration policy; fixed, unlike TENANT_TABLES, so the migration that drops them keeps its text. */
+const TABLES_WITH_MIGRATE_POLICY = [
+  'movements', 'expectations', 'allocations', 'exceptions', 'cursors', 'journal_entries', 'journal_lines',
+  'events', 'journal_period_actions', 'expectation_reference_index', 'exports', 'export_batches',
+  'accrual_modes', 'event_prune_state', 'movement_valuations', 'refund_links', 'webhook_delivery_attempts',
+  'webhook_rewinds', 'account_openings', 'entities', 'account_entities', 'internal_transfer_links',
+  'source_records', 'movement_source_records', 'api_keys', 'watched_accounts', 'discovery_rules',
+  'ignored_discovered_accounts', 'wallet_limits', 'sync_state', 'webhook_retry_states',
+  'webhook_parked_events', 'idempotency_keys', 'tenant_charts', 'decisions', 'schedules', 'api_writes',
+  'claimable_balances', 'movement_confirmations',
+]
+
 export const MIGRATIONS: readonly ((s: string) => string)[] = [
   (s) => `
     CREATE TABLE ${s}.movements (
@@ -812,7 +855,7 @@ export const MIGRATIONS: readonly ((s: string) => string)[] = [
   // setting the tenant GUC; the migration bypass is set only by migrate().
   // The tables that existed when RLS was introduced. A literal list, so later tenant tables (which get
   // their policies in their own migration) never change this migration's SQL or checksum.
-  (s) => rlsPolicySql(s, RLS_TENANT_SETTING, [
+  (s) => legacyRlsPolicySql(s, RLS_TENANT_SETTING, [
     'movements',
     'expectations',
     'allocations',
@@ -913,7 +956,7 @@ export const MIGRATIONS: readonly ((s: string) => string)[] = [
     INSERT INTO ${s}.export_batches (tenant_id, destination, number, format, first_seq, last_seq, entity_id, line_count, totals, checksum, created_at)
       SELECT tenant_id, destination, 0, '', 1, last_seq, NULL, 0, '{}', '', last_exported_at FROM ${s}.exports
       ON CONFLICT DO NOTHING;
-    ${rlsPolicySql(s, RLS_TENANT_SETTING, ['export_batches'])}
+    ${legacyRlsPolicySql(s, RLS_TENANT_SETTING, ['export_batches'])}
   `,
   // Store SHA-256 checksums on applied migrations.
   (s) => `
@@ -1050,7 +1093,7 @@ export const MIGRATIONS: readonly ((s: string) => string)[] = [
       PRIMARY KEY (movement_id,source_record_id)
     );
     CREATE INDEX movement_source_records_tenant ON ${s}.movement_source_records(tenant_id,movement_id);
-    ${rlsPolicySql(s, RLS_TENANT_SETTING, ['source_records', 'movement_source_records'])}
+    ${legacyRlsPolicySql(s, RLS_TENANT_SETTING, ['source_records', 'movement_source_records'])}
   `,
   (s) => `
     -- Each network label is pinned to one chain, shared by all tenants (#167).
@@ -1154,7 +1197,7 @@ export const MIGRATIONS: readonly ((s: string) => string)[] = [
       PRIMARY KEY (tenant_id, fingerprint)
     );
     CREATE INDEX IF NOT EXISTS idempotency_keys_expiry ON ${s}.idempotency_keys (expires_at);
-    ${rlsPolicySql(s, RLS_TENANT_SETTING, ['webhook_retry_states', 'webhook_parked_events', 'idempotency_keys'])}
+    ${legacyRlsPolicySql(s, RLS_TENANT_SETTING, ['webhook_retry_states', 'webhook_parked_events', 'idempotency_keys'])}
   `,
   // Tenant-local sequence indexes keep paginated lists bounded by the tenant.
   (s) => `
@@ -1197,7 +1240,7 @@ export const MIGRATIONS: readonly ((s: string) => string)[] = [
     DROP TRIGGER IF EXISTS tenant_charts_no_truncate ON ${s}.tenant_charts;
     CREATE TRIGGER tenant_charts_no_truncate BEFORE TRUNCATE ON ${s}.tenant_charts
       FOR EACH STATEMENT EXECUTE FUNCTION ${s}.tenant_charts_append_only();
-    ${rlsPolicySql(s, RLS_TENANT_SETTING, ['tenant_charts'])}
+    ${legacyRlsPolicySql(s, RLS_TENANT_SETTING, ['tenant_charts'])}
   `,
   // Counter-asset fields recorded by newer Horizon normalizers.
   (s) => `
@@ -1277,7 +1320,7 @@ export const MIGRATIONS: readonly ((s: string) => string)[] = [
       CHECK (min_amount IS NOT NULL OR max_amount IS NOT NULL)
     );
 
-    ${rlsPolicySql(s, RLS_TENANT_SETTING, ['discovery_rules', 'ignored_discovered_accounts', 'wallet_limits'])}
+    ${legacyRlsPolicySql(s, RLS_TENANT_SETTING, ['discovery_rules', 'ignored_discovered_accounts', 'wallet_limits'])}
 
     DO $do$
     DECLARE c text;
@@ -1383,13 +1426,73 @@ export const MIGRATIONS: readonly ((s: string) => string)[] = [
   // names, so no tenant's session may read it; removeTenant writes it as the
   // owner.
   (s) => `
-    ${rlsPolicySql(s, RLS_TENANT_SETTING, ['decisions', 'schedules', 'api_writes', 'claimable_balances', 'movement_confirmations'])}
+    ${legacyRlsPolicySql(s, RLS_TENANT_SETTING, ['decisions', 'schedules', 'api_writes', 'claimable_balances', 'movement_confirmations'])}
     ALTER TABLE ${s}.tenant_removals ENABLE ROW LEVEL SECURITY;
     ALTER TABLE ${s}.tenant_removals FORCE ROW LEVEL SECURITY;
     DROP POLICY IF EXISTS tenant_removals_owner ON ${s}.tenant_removals;
     CREATE POLICY tenant_removals_owner ON ${s}.tenant_removals FOR ALL
       USING (pg_has_role(current_user, (SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid = '${s}.tenant_removals'::regclass), 'USAGE'))
       WITH CHECK (pg_has_role(current_user, (SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid = '${s}.tenant_removals'::regclass), 'USAGE'));
+  `,
+  // Drop the migration policies: any session could turn their setting on and
+  // see every tenant. migrate() runs as the owner, whose own policy covers it.
+  // Tenant removal may delete append-only rows only as the owner, since any
+  // session can set nostro.tenant_removal. nostro.event_prune stays open to the
+  // app role, which prunes its own tenant's events; RLS keeps that to the tenant.
+  (s) => `
+    ${TABLES_WITH_MIGRATE_POLICY.map((table) => `DROP POLICY IF EXISTS ${table}_migrate ON ${s}.${table};`).join('\n    ')}
+
+    CREATE OR REPLACE FUNCTION ${s}.journal_append_only() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN
+      IF TG_OP = 'DELETE' AND TG_LEVEL = 'ROW'
+         AND NULLIF(current_setting('nostro.tenant_removal', true), '') = OLD.tenant_id
+         AND pg_has_role(current_user, (SELECT relowner FROM pg_class WHERE oid = TG_RELID), 'USAGE') THEN
+        RETURN OLD;
+      END IF;
+      RAISE EXCEPTION 'the journal is append-only' USING ERRCODE = 'check_violation';
+    END $$;
+
+    CREATE OR REPLACE FUNCTION ${s}.journal_period_actions_append_only() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN
+      IF TG_OP = 'DELETE' AND TG_LEVEL = 'ROW'
+         AND NULLIF(current_setting('nostro.tenant_removal', true), '') = OLD.tenant_id
+         AND pg_has_role(current_user, (SELECT relowner FROM pg_class WHERE oid = TG_RELID), 'USAGE') THEN
+        RETURN OLD;
+      END IF;
+      RAISE EXCEPTION 'journal period actions are append-only' USING ERRCODE = 'check_violation';
+    END $$;
+
+    CREATE OR REPLACE FUNCTION ${s}.events_append_only() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN
+      IF TG_OP = 'DELETE' AND TG_LEVEL = 'ROW' AND (
+           current_setting('nostro.event_prune', true) = 'on'
+           OR (NULLIF(current_setting('nostro.tenant_removal', true), '') = OLD.tenant_id
+               AND pg_has_role(current_user, (SELECT relowner FROM pg_class WHERE oid = TG_RELID), 'USAGE'))
+         ) THEN
+        RETURN OLD;
+      END IF;
+      RAISE EXCEPTION 'the event log is append-only' USING ERRCODE = 'check_violation';
+    END $$;
+
+    CREATE OR REPLACE FUNCTION ${s}.api_writes_append_only() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN
+      IF TG_OP = 'DELETE' AND TG_LEVEL = 'ROW'
+         AND NULLIF(current_setting('nostro.tenant_removal', true), '') = OLD.tenant_id
+         AND pg_has_role(current_user, (SELECT relowner FROM pg_class WHERE oid = TG_RELID), 'USAGE') THEN
+        RETURN OLD;
+      END IF;
+      RAISE EXCEPTION 'api_writes is append-only' USING ERRCODE = 'check_violation';
+    END $$;
+
+    CREATE OR REPLACE FUNCTION ${s}.tenant_charts_append_only() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN
+      IF TG_OP = 'DELETE' AND TG_LEVEL = 'ROW'
+         AND NULLIF(current_setting('nostro.tenant_removal', true), '') = OLD.tenant_id
+         AND pg_has_role(current_user, (SELECT relowner FROM pg_class WHERE oid = TG_RELID), 'USAGE') THEN
+        RETURN OLD;
+      END IF;
+      RAISE EXCEPTION 'tenant charts are append-only' USING ERRCODE = 'check_violation';
+    END $$;
   `,
 ]
 

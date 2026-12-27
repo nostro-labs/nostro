@@ -432,17 +432,9 @@ if (pool === undefined) {
             decimals, amount, ledger, occurred_at, enrichment, disposition, created_at)
          VALUES ('${id}', '${tenantId}', 'testnet', 'horizon', '${id}', 1, 'G${'A'.repeat(55)}',
            'credit', 'transfer', 'native', 7, '1.0000000', 1, now(), 'complete', 'pending', now())`
-      const seed = await pool!.connect()
-      try {
-        // Transaction-local, so the bypass does not outlive this connection's return to the pool.
-        await seed.query('BEGIN')
-        await seed.query(`SELECT set_config('nostro.migrate_bypass', 'on', true)`)
-        await seed.query(seedMovement('m-t', 't'))
-        await seed.query(seedMovement('m-u', 'u'))
-        await seed.query('COMMIT')
-      } finally {
-        seed.release()
-      }
+      // Seeded as the pool's login role, which owns the tables.
+      await pool!.query(seedMovement('m-t', 't'))
+      await pool!.query(seedMovement('m-u', 'u'))
 
       const app = await pool!.connect()
       try {
@@ -452,6 +444,15 @@ if (pool === undefined) {
         await app.query(`SELECT set_config('nostro.tenant', 't', true)`)
         const { rows } = await app.query<{ id: string }>(`SELECT id FROM ${s}.movements ORDER BY id`)
         expect(rows.map((row) => row.id)).toEqual(['m-t'])
+        // The old migration bypass setting no longer opens anything.
+        await app.query(`SELECT set_config('nostro.migrate_bypass', 'on', true)`)
+        const { rows: bypassed } = await app.query<{ id: string }>(`SELECT id FROM ${s}.movements ORDER BY id`)
+        expect(bypassed.map((row) => row.id)).toEqual(['m-t'])
+        const { rows: policies } = await app.query<{ n: string }>(
+          `SELECT count(*) AS n FROM pg_policies WHERE schemaname = $1 AND policyname LIKE '%\\_migrate'`,
+          [schemas[schemas.length - 1]!],
+        )
+        expect(Number(policies[0]!.n)).toBe(0)
         await expect(app.query(seedMovement('bad', 'u'))).rejects.toThrow(/row-level security/)
       } finally {
         await app.query('ROLLBACK')
@@ -464,6 +465,28 @@ if (pool === undefined) {
         await tx.getMovement('t', 'm-t')
         await tx.getMovement('u', 'm-u')
       })).rejects.toThrow(/pinned to tenant/)
+    })
+
+    it('lets only the owner use the tenant-removal setting to delete append-only rows', async () => {
+      const store = await freshStore({ rls: { enabled: true, appRole } })
+      const s = quoteSchema(schemas[schemas.length - 1]!)
+      await store.transaction('t', (tx) =>
+        tx.openException({ tenantId: 't', code: 'MEMO_MISSING', account: `G${'A'.repeat(55)}`, detail: 'kept' }),
+      )
+      const app = await pool!.connect()
+      try {
+        await app.query('BEGIN')
+        await app.query(`SET LOCAL ROLE ${quotedRole}`)
+        await app.query(`SELECT set_config('nostro.tenant', 't', true)`)
+        await app.query(`SELECT set_config('nostro.tenant_removal', 't', true)`)
+        await expect(app.query(`DELETE FROM ${s}.events WHERE tenant_id = 't'`)).rejects.toThrow(/append-only/)
+      } finally {
+        await app.query('ROLLBACK')
+        app.release()
+      }
+      expect(await store.listEvents({ tenantId: 't' })).toHaveLength(1)
+      const removed = await store.removeTenant({ tenantId: 't', actor: 'op', reason: 'offboard' })
+      expect(removed.counts.events).toBe(1)
     })
 
     it('looks up API keys before a tenant is known, without letting a tenant reach another tenant\'s keys', async () => {
