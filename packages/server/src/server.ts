@@ -461,7 +461,10 @@ function toNewSchedule(tenantId: string, b: ScheduleBody): NewSchedule {
     if (b.memo.type === 'text') {
       if (Buffer.byteLength(b.memo.value,'utf8') > 28) throw invalid('memo.value must fit in a text memo: 28 bytes.')
       memo = { type:'text', value:b.memo.value }
-    } else if (b.memo.type === 'id') memo = { type:'id', value:uint64('memo.value', b.memo.value) }
+    } else if (b.memo.type === 'id') {
+      if (!new RegExp(UINT64).test(b.memo.value)) throw invalid('memo.value must be a whole number for an id memo.')
+      memo = { type:'id', value:uint64('memo.value', b.memo.value) }
+    }
     else if (b.memo.type === 'hash' || b.memo.type === 'return') {
       if (!/^[0-9a-f]{64}$/i.test(b.memo.value)) throw invalid('memo.value must be 64 hex characters.')
       memo = { type:b.memo.type, value:b.memo.value.toLowerCase() }

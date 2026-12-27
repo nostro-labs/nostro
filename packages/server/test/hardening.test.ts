@@ -92,6 +92,12 @@ describe('schedule and expectation input checks', () => {
     expect(res.body).toContain(message)
   })
 
+  it.each(['abc', '1.5', '-1', '', ' ', '0x10', '1e5', 'native'])('refuses a schedule whose id memo is %j, which is not a whole number', async (value) => {
+    const res = await post('/v1/schedules', schedule({ memo: { type: 'id', value } }))
+    expect(res.statusCode).toBe(422)
+    expect(res.json()).toMatchObject({ code: 'invalid_expectation', detail: 'memo.value must be a whole number for an id memo.' })
+  })
+
   it('accepts a schedule with each memo type and cadence', async () => {
     const { app } = server()
     const hash = 'AB'.repeat(32)
