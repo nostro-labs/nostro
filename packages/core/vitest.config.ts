@@ -13,9 +13,15 @@ export default defineConfig({
   },
   test: {
     include: ['test/**/*.test.ts'],
+    // Vitest 4 fails a test that overruns its timeout even while it blocks the event loop, which
+    // Vitest 2 could not see; some tests here spend seconds in synchronous work on a busy machine.
+    testTimeout: 30_000,
     coverage: {
       provider: 'v8',
-      include: ['src/**'],
+      // Vitest 4 dropped coverage.extension and the default excludes; keep to the source
+      // extensions and leave out the declaration files, as Vitest 2 did.
+      include: ['src/**/*.{js,cjs,mjs,ts,mts,tsx,jsx}'],
+      exclude: ['**/*.d.ts'],
       thresholds: {
         statements: 80,
         branches: 80,

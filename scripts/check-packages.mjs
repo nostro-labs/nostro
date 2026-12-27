@@ -62,10 +62,11 @@ try {
   const app = join(work, 'app')
   run('mkdir', ['-p', app], work)
   writeFileSync(join(app, 'package.json'), JSON.stringify({ name: 'app', private: true, type: 'module' }))
-  run('npm', ['install', '--no-audit', '--no-fund', '--loglevel=error', ...tarballs], app)
-  check(true, `npm installed all ${PACKAGES.length} tarballs into an empty directory`)
-  run('npm', ['install', '--no-audit', '--no-fund', '--loglevel=error', 'vitest@^2.1.8'], app)
-  check(true, 'npm installed vitest for the published conformance suite')
+  // With the oldest vitest the conformance suite's peer range allows, named here so npm
+  // does not pick the newest for that peer (see the end for the newest).
+  run('npm', ['install', '--no-audit', '--no-fund', '--loglevel=error', ...tarballs, 'vitest@^2.1.8'], app)
+  check(true, `npm installed all ${PACKAGES.length} tarballs and vitest into an empty directory`)
+  const vitestVersion = () => JSON.parse(readFileSync(join(app, 'node_modules', 'vitest', 'package.json'), 'utf8')).version
 
   writeFileSync(
     join(app, 'use.mjs'),
@@ -134,7 +135,7 @@ describeStoreProperties('MemoryStore', (now) => new MemoryStore({ now }), { ...o
   )
   const vitest = join(app, 'node_modules', '.bin', 'vitest')
   run(vitest, ['run', 'conformance.test.ts'], app)
-  check(true, 'the published conformance suites run against the published MemoryStore')
+  check(true, `the published conformance suites run against the published MemoryStore under vitest ${vitestVersion()}`)
 
   const nostro = join(app, 'node_modules', '.bin', 'nostro')
   check(run(nostro, ['--version'], app).trim() === version, `the nostro binary runs, and says ${version}`)
@@ -192,6 +193,12 @@ void json
     console.log(err.stdout)
   }
   check(typed, 'the published types compile in a strict TypeScript project')
+
+  // The conformance suites again, under the newest vitest their peer range allows. npm 10, which
+  // Node 22 ships, crashes resolving vitest 4's optional peers, so this install leaves peers alone.
+  run('npm', ['install', '--no-audit', '--no-fund', '--loglevel=error', '--legacy-peer-deps', 'vitest@^4.1.12'], app)
+  run(vitest, ['run', 'conformance.test.ts'], app)
+  check(true, `the published conformance suites run against the published MemoryStore under vitest ${vitestVersion()}`)
 } catch (err) {
   console.log(err.stdout ?? '', err.stderr ?? '', err.message)
   failed = true

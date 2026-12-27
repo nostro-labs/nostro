@@ -44,13 +44,13 @@
   },
   "peerDependencies": {
     "@nostro-labs/nostro": "workspace:^",
-    "vitest": "^2.1.8"
+    "vitest": "^2.1.8 || ^3.0.0 || ^4.0.0"
   },
   "devDependencies": {
     "@nostro-labs/nostro": "workspace:*",
     "@types/node": "^22.10.0",
     "typescript": "^5.7.2",
-    "vitest": "^2.1.8"
+    "vitest": "^4.1.12"
   },
   "publishConfig": {
     "access": "public",

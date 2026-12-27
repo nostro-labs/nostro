@@ -114,6 +114,7 @@ describe('dumpTenant and loadTenant (#233)', () => {
     await expect(loadTenant({ store: new MemoryStore(), source: newer })).rejects.toThrow(/version 99/)
   })
 
+  // About 15 seconds of work, and more on a busy machine: twice the package timeout.
   it('streams 50,000 movements page by page', async () => {
     const src = new MemoryStore()
     const batch = Array.from({ length: 50_000 }, (_, i) => ({
@@ -133,5 +134,5 @@ describe('dumpTenant and loadTenant (#233)', () => {
     const dst = new MemoryStore()
     const summary = await loadTenant({ store: dst, source: dumpTenant({ store: src, tenantId: T, pageSize: 500 }) })
     expect(summary.counts.movement).toBe(50_000)
-  })
+  }, 60_000)
 })

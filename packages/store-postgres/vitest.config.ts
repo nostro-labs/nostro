@@ -18,7 +18,8 @@ export default defineConfig({
     testTimeout: 30_000,
     coverage: {
       provider: 'v8',
-      include: ['src/**'],
+      // Vitest 4 dropped coverage.extension; name the source extensions it used to default to.
+      include: ['src/**/*.{js,cjs,mjs,ts,mts,tsx,jsx}'],
       thresholds: { statements: 90, branches: 85, functions: 90, lines: 90 },
     },
   },

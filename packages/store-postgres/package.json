@@ -48,10 +48,10 @@
   },
   "devDependencies": {
     "@nostro-labs/nostro": "workspace:*",
-    "@vitest/coverage-v8": "^2.1.8",
+    "@vitest/coverage-v8": "^4.1.12",
     "nostro-testkit": "workspace:*",
     "typescript": "^5.7.2",
-    "vitest": "^2.1.8"
+    "vitest": "^4.1.12"
   },
   "publishConfig": {
     "access": "public",
