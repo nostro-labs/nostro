@@ -134,6 +134,12 @@ export async function moveAccount(options: MoveAccountOptions): Promise<MoveAcco
       `moveAccount: "${from}" is a cash account. Cash legs are tied to the chain and cannot be moved.`,
     )
   }
+  // Moving a balance into a cash account would change it without a movement on the chain.
+  if (CASH_PREFIX_RE.test(to) || options.cashAccounts?.includes(to) === true) {
+    throw new Error(
+      `moveAccount: "${to}" is a cash account. Only movements on the chain change a cash account.`,
+    )
+  }
 
   return store.transaction(async (tx) => {
     // Lock the period so we date correctly.
@@ -155,6 +161,17 @@ export async function moveAccount(options: MoveAccountOptions): Promise<MoveAcco
       allEntries.push(...page)
       if (page.length < PAGE) break
       afterSeq = page[page.length - 1]!.seq
+    }
+
+    // Whatever the chart calls them, cash accounts are the ones posted with the cash role.
+    for (const entry of allEntries) {
+      for (const line of entry.lines) {
+        if (line.role === 'cash' && (line.account === from || line.account === to)) {
+          throw new Error(
+            `moveAccount: "${line.account}" is a cash account. Only movements on the chain change a cash account.`,
+          )
+        }
+      }
     }
 
     const balances = collectBalances(allEntries, from)

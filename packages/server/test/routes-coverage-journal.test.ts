@@ -191,6 +191,15 @@ describe('POST /v1/chart/move refusals', () => {
     expect(res.json()).toMatchObject({ code: 'invalid_request', detail: '"from" and "to" must be different account codes.' })
     expect((await app.inject({ url: '/v1/journal', headers: auth() })).json().data).toHaveLength(1)
   }, 30_000)
+
+  it('answers 422 for a move into a cash account, and posts nothing', async () => {
+    const { app, post } = serve(new MemoryStore())
+    expect((await post('/v1/journal', writeOff())).statusCode).toBe(201)
+    const res = await post('/v1/chart/move', { from: 'expenses:write-off', to: 'assets:stellar:testnet:GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF' })
+    expect(res.statusCode).toBe(422)
+    expect(res.json().detail).toMatch(/is a cash account/)
+    expect((await app.inject({ url: '/v1/journal', headers: auth() })).json().data).toHaveLength(1)
+  }, 30_000)
 })
 
 describe('POST /v1/journal with entities', () => {

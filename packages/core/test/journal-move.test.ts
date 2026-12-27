@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest'
 import type { JournalEntry, NewMovement, Store } from '../src/index.js'
 import {
+  DEFAULT_CHART,
   MemoryStore,
   Money,
   NATIVE,
@@ -165,8 +166,29 @@ describe('moveAccount', () => {
     await expect(
       moveAccount({ store, tenantId: T, from: `assets:stellar:testnet:${ACCOUNT}`, to: 'assets:other' }),
     ).rejects.toThrow(/is a cash account/)
-    // A code merely listed among other cash accounts is still movable when it is not `from`.
+    // Nor may a balance move into a cash account, by prefix or by the chart's own cash accounts.
+    await expect(
+      moveAccount({ store, tenantId: T, from: 'assets:suspense', to: `assets:stellar:testnet:${ACCOUNT}`, effectiveAt: LATER }),
+    ).rejects.toThrow(/is a cash account/)
+    await expect(
+      moveAccount({ store, tenantId: T, from: 'assets:suspense', to: '1000-wallet', cashAccounts: ['1000-wallet'], effectiveAt: LATER }),
+    ).rejects.toThrow(/is a cash account/)
+    expect(await reclasses(store)).toEqual([])
+    // A code merely listed among other cash accounts is still movable when it is neither `from` nor `to`.
     expect((await moveAccount({ store, tenantId: T, from: 'assets:suspense', to: 'assets:s2', cashAccounts: ['1000-wallet'], effectiveAt: LATER })).moved).toBe(1)
+  })
+
+  it('refuses moving into or out of a custom chart\'s cash account, found by its cash lines', async () => {
+    const store = new MemoryStore({ now: () => OCCURRED })
+    await store.transaction((tx) => tx.insertTenantChart({ tenantId: T, chart: { ...DEFAULT_CHART, cash: 'cash:{account}', rules: [] } }))
+    await store.transaction((tx) => tx.insertMovements([payment({ amount: usdc('30') })]))
+    await reconcile({ store, tenantId: T })
+    const cash = `cash:${ACCOUNT}`
+    const lines = (await store.listJournalEntries({ tenantId: T })).flatMap((e) => e.lines)
+    expect(lines.some((l) => l.role === 'cash' && l.account === cash)).toBe(true)
+    await expect(moveAccount({ store, tenantId: T, from: cash, to: 'assets:other', effectiveAt: LATER })).rejects.toThrow(/is a cash account/)
+    await expect(moveAccount({ store, tenantId: T, from: 'liabilities:unapplied-receipts', to: cash, effectiveAt: LATER })).rejects.toThrow(/is a cash account/)
+    expect(await reclasses(store)).toEqual([])
   })
 
   it('reads every page of a long journal', async () => {
