@@ -10,6 +10,7 @@ import { createHash } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { Store } from '@nostro-labs/nostro'
 import {
+  DUMP_FORMAT_VERSION,
   Money,
   NATIVE,
   asset,
@@ -31,6 +32,10 @@ const OTHER_TENANT = 'dump-bystander'
 const ACCOUNT = `G${'A'.repeat(55)}`
 const OTHER_ACCOUNT = `G${'C'.repeat(55)}`
 const PAYER = `G${'B'.repeat(55)}`
+const SPONSOR = `G${'D'.repeat(55)}`
+const DISCOVERED = `G${'E'.repeat(55)}`
+const WAITING_BALANCE = '00000000'.padEnd(72, 'a')
+const CLAIMED_BALANCE = '00000000'.padEnd(72, 'f')
 const CIRCLE = 'GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN'
 const USDC = asset('USDC', CIRCLE)
 const usdc = (v: string) => Money.parse(v, USDC)
@@ -45,6 +50,25 @@ async function collect(lines: AsyncIterable<string>): Promise<string[]> {
   for await (const line of lines) out.push(line)
   return out
 }
+
+/** A well-formed dump of these record lines: header first, then a footer whose counts and checksum match them. */
+function sealed(version: number, records: readonly string[]): string[] {
+  const header = JSON.stringify({ kind: 'header', version, tenantId: T, omittedApiKeys: 0 })
+  const body = [header, ...records].map((line) => `${line.replace(/\n$/, '')}\n`)
+  const counts: Record<string, number> = {}
+  for (const line of records) {
+    const { kind } = JSON.parse(line) as { kind: string }
+    counts[kind] = (counts[kind] ?? 0) + 1
+  }
+  const sha256 = createHash('sha256').update(body.join(''), 'utf8').digest('hex')
+  return [...body, `${JSON.stringify({ kind: 'footer', counts, sha256 })}\n`]
+}
+
+/** The record kinds dump format 2 added; a version 1 dump never has them. */
+const SINCE_VERSION_2 = ['discovery_rule', 'ignored_discovered_account', 'wallet_limit', 'claimable_balance', 'movement_confirmation']
+
+/** A claimable balance's seq is assigned by the store that holds it. */
+const unnumbered = <R extends { readonly seq: number }>(rows: readonly R[]) => rows.map((row) => ({ ...row, seq: 0 }))
 
 function comparable(lines: readonly string[]): unknown[] {
   const outbox = eventCursorKey(T, '')
@@ -100,6 +124,23 @@ export function describeDumpLoadConformance(
           balances: [{ amount: usdc('5'), lastModifiedLedger: 1 }], note: 'migrated',
         })
         await tx.addWatchedAccount({ tenantId: T, account: ACCOUNT, source: 'api', addedAt: AT })
+        await tx.addDiscoveryRule({ tenantId: T, sponsor: SPONSOR, maxAccounts: 50 })
+        await tx.recordDiscoveryRun(T, SPONSOR, { at: AT, count: 1, error: null })
+        // Found through the sponsor, then dropped by hand: discovery must not add it back after a load.
+        await tx.addWatchedAccount({ tenantId: T, account: DISCOVERED, source: 'discovered', addedAt: AT })
+        await tx.removeWatchedAccount(T, DISCOVERED)
+        await tx.setWalletLimit({ tenantId: T, account: ACCOUNT, asset: USDC, minAmount: usdc('1'), maxAmount: usdc('1000') })
+        await tx.setWalletLimit({ tenantId: T, account: ACCOUNT, asset: NATIVE, maxAmount: Money.parse('50', NATIVE) })
+        await tx.upsertClaimableBalance({
+          tenantId: T, network: 'testnet', account: ACCOUNT, balanceId: WAITING_BALANCE, asset: USDC, amount: usdc('12.5'),
+          creator: PAYER, memo: { type: 'text', value: 'INV-2' }, txHash: '5'.repeat(64), ledger: 99, claimableFrom: AT,
+          claimableUntil: new Date('2026-11-01T00:00:00Z'), conditions: { and: [{ abs_before: '2026-11-01T00:00:00Z' }] },
+        }, { announce: true })
+        await tx.upsertClaimableBalance({
+          tenantId: T, network: 'testnet', account: ACCOUNT, balanceId: CLAIMED_BALANCE, asset: NATIVE,
+          amount: Money.parse('2', NATIVE), memo: { type: 'id', value: 42n },
+        })
+        await tx.setClaimableBalanceStatus(T, 'testnet', CLAIMED_BALANCE, 'claimed')
         await tx.recordSyncState({
           tenantId: T, network: 'testnet', source: 'horizon', account: ACCOUNT, cursor: '1234-1',
           lastAttemptAt: AT, lastSuccessAt: AT, caughtUp: true, lastError: null, lastErrorAt: null,
@@ -135,14 +176,34 @@ export function describeDumpLoadConformance(
         ])
       })
       // Someone else's books in the same store must neither leak into the dump nor block the load.
-      await store.transaction((tx) =>
-        tx.insertExpectation({ tenantId: OTHER_TENANT, reference: 'INV-1', account: ACCOUNT, amount: usdc('1') }),
-      )
+      await store.transaction(async (tx) => {
+        await tx.insertExpectation({ tenantId: OTHER_TENANT, reference: 'INV-1', account: ACCOUNT, amount: usdc('1') })
+        await tx.addDiscoveryRule({ tenantId: OTHER_TENANT, sponsor: SPONSOR, maxAccounts: 5 })
+        await tx.setWalletLimit({ tenantId: OTHER_TENANT, account: ACCOUNT, asset: USDC, maxAmount: usdc('3') })
+        await tx.upsertClaimableBalance({
+          tenantId: OTHER_TENANT, network: 'testnet', account: ACCOUNT, balanceId: WAITING_BALANCE, asset: USDC, amount: usdc('9'),
+        })
+      })
 
       expect((await reconcile({ store, tenantId: T })).errors).toEqual([])
       expect((await postJournal({ store, tenantId: T })).errors).toEqual([])
 
-      const [paid] = await store.listMovements({ tenantId: T, limit: 1 })
+      const movements = await store.listMovements({ tenantId: T })
+      const paid = movements[0]
+      await store.transaction(async (tx) => {
+        // A second Horizon's answers about the first movement and the last, which a two-row page puts on different pages.
+        await tx.recordMovementConfirmation({
+          tenantId: T, movementId: paid!.id, status: 'unavailable', horizon: 'horizon-2.example', checkedAt: AT, evidence: { reason: 'timeout' },
+        })
+        await tx.recordMovementConfirmation({
+          tenantId: T, movementId: paid!.id, status: 'confirmed', horizon: 'horizon-2.example', checkedAt: new Date('2026-10-01T12:16:00Z'),
+          evidence: { ledger: 100 },
+        })
+        await tx.recordMovementConfirmation({
+          tenantId: T, movementId: movements.at(-1)!.id, status: 'different', horizon: 'horizon-2.example',
+          checkedAt: new Date('2026-10-01T12:30:00Z'),
+        })
+      })
       await store.transaction(async (tx) => {
         await tx.insertValuations([{
           tenantId: T, movementId: paid!.id, reportingAsset: USDC, value: usdc('10'), priceNumerator: 1n, priceDenominator: 1n,
@@ -201,6 +262,7 @@ export function describeDumpLoadConformance(
         'entity', 'account_entity', 'account_opening', 'watched_account', 'sync_state', 'cursor', 'schedule', 'expectation',
         'movement', 'allocation', 'movement_source_record', 'exception', 'decision', 'refund_link', 'movement_valuation', 'journal_period',
         'journal_entry', 'export_batch', 'event', 'delivery_attempt', 'rewind', 'webhook_retry_state', 'parked_event',
+        ...SINCE_VERSION_2,
       ]) {
         expect(kinds, kind).toContain(kind)
       }
@@ -229,6 +291,29 @@ export function describeDumpLoadConformance(
       expect(await dst.listMovementSourceRecords(T, paidSrc!.id)).toEqual(await src.listMovementSourceRecords(T, paidSrc!.id))
       expect(await dst.exportGetMark(T, 'ledger.csv')).toBe(String((await dst.listJournalEntries({ tenantId: T })).at(-1)!.seq))
 
+      // Discovery, wallet limits, waiting balances and second-Horizon answers come back as they were.
+      const rules = await src.listDiscoveryRules(T)
+      expect(rules).toHaveLength(1)
+      expect(rules[0]!.lastRunAt).toEqual(AT)
+      expect(await dst.listDiscoveryRules(T)).toEqual(rules)
+      expect(await src.listIgnoredDiscoveredAccounts(T)).toEqual([DISCOVERED])
+      expect(await dst.listIgnoredDiscoveredAccounts(T)).toEqual([DISCOVERED])
+      const limits = await src.listWalletLimits({ tenantId: T })
+      expect(limits).toHaveLength(2)
+      expect(await dst.listWalletLimits({ tenantId: T })).toEqual(limits)
+      const balances = await src.listClaimableBalances({ tenantId: T })
+      expect(balances.map((b) => [b.balanceId, b.status])).toEqual([[WAITING_BALANCE, 'waiting'], [CLAIMED_BALANCE, 'claimed']])
+      const restored = await dst.listClaimableBalances({ tenantId: T })
+      expect(unnumbered(restored)).toEqual(unnumbered(balances))
+      expect(restored[0]!.seq).toBeLessThan(restored[1]!.seq)
+      const confirmations = await src.listMovementConfirmations({ tenantId: T })
+      expect(confirmations.map((c) => [c.status, c.attempts])).toEqual([['confirmed', 2], ['different', 1]])
+      expect(await dst.listMovementConfirmations({ tenantId: T })).toEqual(confirmations)
+      // The bystander's rows stayed behind.
+      expect(await dst.listDiscoveryRules(OTHER_TENANT)).toEqual([])
+      expect(await dst.listWalletLimits({ tenantId: OTHER_TENANT })).toEqual([])
+      expect(await dst.listClaimableBalances({ tenantId: OTHER_TENANT })).toEqual([])
+
       // The webhook consumer resumes where it stopped: nothing is resent, and new events are delivered.
       const resent: string[] = []
       const fetch = (async (_url: unknown, init?: { body?: unknown }) => {
@@ -249,12 +334,25 @@ export function describeDumpLoadConformance(
       const lines = await collect(dumpTenant({ store: src, tenantId: T }))
 
       await expect(loadTenant({ store: src, source: lines })).rejects.toThrow(/already exists/)
+      // Settings alone make a tenant non-empty: a load would otherwise merge into them.
+      const configured = await open()
+      await configured.transaction((tx) => tx.setWalletLimit({ tenantId: T, account: ACCOUNT, asset: USDC, maxAmount: usdc('5') }))
+      await expect(loadTenant({ store: configured, source: lines })).rejects.toThrow(/already exists/)
+      expect(await configured.listMovements({ tenantId: T })).toEqual([])
+      const discovering = await open()
+      await discovering.transaction((tx) => tx.addDiscoveryRule({ tenantId: T, sponsor: SPONSOR }))
+      await expect(loadTenant({ store: discovering, source: lines })).rejects.toThrow(/already exists/)
 
       const cut = await open()
       await expect(loadTenant({ store: cut, source: lines.slice(0, -1) })).rejects.toThrow(/missing footer/)
       expect(await cut.listMovements({ tenantId: T })).toEqual([])
       expect(await cut.listEvents({ tenantId: T })).toEqual([])
       expect(await cut.exportListBatches(T)).toEqual([])
+      expect(await cut.listDiscoveryRules(T)).toEqual([])
+      expect(await cut.listIgnoredDiscoveredAccounts(T)).toEqual([])
+      expect(await cut.listWalletLimits({ tenantId: T })).toEqual([])
+      expect(await cut.listClaimableBalances({ tenantId: T })).toEqual([])
+      expect(await cut.listMovementConfirmations({ tenantId: T })).toEqual([])
 
       const changed = [...lines]
       const at = changed.findIndex((line) => line.includes('"kind":"movement"'))
@@ -284,6 +382,44 @@ export function describeDumpLoadConformance(
       // The owner's own decision for the movement is still free to be made.
       expect((await reconcile({ store: src, tenantId: OTHER_TENANT })).errors).toEqual([])
       expect((await src.listDecisions({ tenantId: OTHER_TENANT })).map((d) => d.movementId)).toEqual([theirs.id])
+
+      // A second Horizon's answer must name a movement in the dump too.
+      const confirmation = JSON.stringify({
+        kind: 'movement_confirmation',
+        data: {
+          movementId: theirs.id, status: 'confirmed', horizon: 'horizon-2.example', checkedAt: AT.toISOString(),
+          firstAttemptAt: AT.toISOString(), attempts: 1, evidence: null,
+        },
+      })
+      await expect(loadTenant({ store: src, source: sealed(DUMP_FORMAT_VERSION, [confirmation]) }))
+        .rejects.toThrow(/movement_confirmation record refers to movement .* not earlier in the dump/)
+      expect(await src.listMovementConfirmations({ tenantId: T })).toEqual([])
+      expect(await src.getMovementConfirmation(OTHER_TENANT, theirs.id)).toBeNull()
+    })
+
+    it('loads a version 1 dump, written before discovery, wallet limits, claimable balances and confirmations were dumped', async () => {
+      await populate(src)
+      const current = await collect(dumpTenant({ store: src, tenantId: T }))
+      expect(JSON.parse(current[0]!)).toMatchObject({ kind: 'header', version: DUMP_FORMAT_VERSION })
+      // What an older nostro wrote for the same tenant: the same records, less the sections it did not have.
+      const records = current.slice(1, -1).filter((line) => !SINCE_VERSION_2.includes((JSON.parse(line) as { kind: string }).kind))
+      expect(records.length).toBeLessThan(current.length - 2)
+      const old = sealed(1, records)
+
+      const dst = await open()
+      const summary = await loadTenant({ store: dst, source: old })
+      for (const kind of SINCE_VERSION_2) expect(summary.counts[kind], kind).toBeUndefined()
+      expect((await dst.listMovements({ tenantId: T })).map((m) => m.id)).toEqual((await src.listMovements({ tenantId: T })).map((m) => m.id))
+      expect((await doctor({ store: dst, tenantId: T })).findings).toEqual((await doctor({ store: src, tenantId: T })).findings)
+      // The sections it lacks load as empty.
+      expect(await dst.listDiscoveryRules(T)).toEqual([])
+      expect(await dst.listIgnoredDiscoveredAccounts(T)).toEqual([])
+      expect(await dst.listWalletLimits({ tenantId: T })).toEqual([])
+      expect(await dst.listClaimableBalances({ tenantId: T })).toEqual([])
+      expect(await dst.listMovementConfirmations({ tenantId: T })).toEqual([])
+      // Dumped again, it is the current dump less those sections.
+      const again = await collect(dumpTenant({ store: dst, tenantId: T }))
+      expect(comparable(again.slice(1, -1))).toEqual(comparable(records))
     })
   })
 }

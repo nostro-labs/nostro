@@ -1,9 +1,13 @@
 /**
  * Tenant dump and load in streaming NDJSON format.
  *
- * Line 1: header (`{ kind: 'header', version: 1, tenantId, omittedApiKeys }`)
+ * Line 1: header (`{ kind: 'header', version: 2, tenantId, omittedApiKeys }`)
  * Lines 2..N-1: one record per line (`{ kind: <type>, data: ... }`)
  * Line N: footer (`{ kind: 'footer', counts: Record<string, number>, sha256: string }`)
+ *
+ * Version 2 added discovery rules, ignored discovered accounts, wallet limits,
+ * claimable balances and movement confirmations. A version 1 dump still loads:
+ * it never had those sections, so the tenant has none of them after the load.
  *
  * API keys are omitted (their digests must not travel), and so are idempotency
  * keys: they are a 24-hour cache of responses, not books.
@@ -17,19 +21,35 @@ import type {
   AccountEntity,
   AccountOpening,
   Allocation,
+  ClaimableBalance,
   DecisionRecord,
+  DiscoveryRule,
   Entity,
   ExceptionRecord,
   Expectation,
   InternalTransferLink,
   JournalEntry,
   Movement,
+  MovementConfirmation,
   MovementValuation,
   Schedule,
+  WalletLimit,
 } from '../model/index.js'
+import {
+  assertValidConfirmationStatus,
+  assertValidNewClaimableBalance,
+  assertValidNewDiscoveryRule,
+  assertValidNewWalletLimit,
+} from '../model/index.js'
+import type { ClaimableBalanceJson, MovementConfirmationJson } from '../model/json.js'
 import {
   allocationFromJson,
   allocationJson,
+  claimableBalanceFromJson,
+  claimableBalanceJson,
+  confirmationFromJson,
+  confirmationJson,
+  discoveryRuleJson,
   exceptionFromJson,
   exceptionJson,
   expectationFromJson,
@@ -40,9 +60,11 @@ import {
   movementJson,
   scheduleFromJson,
   scheduleJson,
+  walletLimitJson,
 } from '../model/json.js'
 import { Money } from '../money/index.js'
 import type { AssetId } from '../money/index.js'
+import { moneyFromJson } from '../money/money.js'
 import { checkMovement } from '../invariants/movement.js'
 import type { DeliveryAttempt, Rewind } from './delivery.js'
 import type { OutboxEvent } from './events.js'
@@ -63,7 +85,7 @@ import type {
 import type { TenantChart } from '../journal/chart.js'
 import { tenantChartJson, validateChart } from '../journal/chart.js'
 
-export const DUMP_FORMAT_VERSION = 1
+export const DUMP_FORMAT_VERSION = 2
 
 export const DUMP_RECORD_TYPES = [
   'entity',
@@ -93,6 +115,11 @@ export const DUMP_RECORD_TYPES = [
   'webhook_retry_state',
   'parked_event',
   'tenant_chart',
+  'discovery_rule',
+  'ignored_discovered_account',
+  'wallet_limit',
+  'claimable_balance',
+  'movement_confirmation',
 ] as const
 
 export type DumpRecordType = (typeof DUMP_RECORD_TYPES)[number]
@@ -125,6 +152,11 @@ export type DumpRecord =
   | { readonly kind: 'webhook_retry_state'; readonly data: WebhookRetryState }
   | { readonly kind: 'parked_event'; readonly data: ParkedEvent }
   | { readonly kind: 'tenant_chart'; readonly data: TenantChart }
+  | { readonly kind: 'discovery_rule'; readonly data: DiscoveryRule }
+  | { readonly kind: 'ignored_discovered_account'; readonly data: { readonly account: string } }
+  | { readonly kind: 'wallet_limit'; readonly data: WalletLimit }
+  | { readonly kind: 'claimable_balance'; readonly data: ClaimableBalance }
+  | { readonly kind: 'movement_confirmation'; readonly data: MovementConfirmation }
 
 export interface LoadSummary {
   readonly tenantId: string
@@ -313,6 +345,16 @@ function serializeRecord(record: DumpRecord): unknown {
         parkedReason: record.data.parkedReason,
         refusalCount: record.data.refusalCount,
       }
+    case 'discovery_rule':
+      return discoveryRuleJson(record.data)
+    case 'ignored_discovered_account':
+      return { account: record.data.account }
+    case 'wallet_limit':
+      return walletLimitJson(record.data)
+    case 'claimable_balance':
+      return claimableBalanceJson(record.data)
+    case 'movement_confirmation':
+      return { movementId: record.data.movementId, ...confirmationJson(record.data) }
   }
 }
 
@@ -529,6 +571,55 @@ function deserializeRecord(kind: DumpRecordType, raw: any, tenantId: string): Du
           refusalCount: raw.refusalCount,
         },
       }
+    // Rows of the kinds below pass the same checks as when they were first written.
+    case 'discovery_rule': {
+      const data: DiscoveryRule = {
+        id: raw.id,
+        tenantId,
+        sponsor: raw.sponsor,
+        // A stored rule always has a limit; a missing one must fail the check, not take the default.
+        maxAccounts: raw.maxAccounts ?? 0,
+        lastRunAt: raw.lastRunAt == null ? null : new Date(raw.lastRunAt),
+        lastCount: raw.lastCount ?? null,
+        lastError: raw.lastError ?? null,
+        createdAt: new Date(raw.createdAt),
+        updatedAt: new Date(raw.updatedAt),
+      }
+      assertValidNewDiscoveryRule(data)
+      return { kind, data }
+    }
+    case 'ignored_discovered_account':
+      if (typeof raw.account !== 'string' || raw.account === '') {
+        throw new Error('Invalid dump: an ignored_discovered_account record has no account.')
+      }
+      return { kind, data: { account: raw.account } }
+    case 'wallet_limit': {
+      const data: WalletLimit = {
+        id: raw.id,
+        tenantId,
+        account: raw.account,
+        asset: raw.asset,
+        minAmount: raw.minAmount == null ? null : moneyFromJson(raw.minAmount, raw.asset),
+        maxAmount: raw.maxAmount == null ? null : moneyFromJson(raw.maxAmount, raw.asset),
+        createdAt: new Date(raw.createdAt),
+        updatedAt: new Date(raw.updatedAt),
+      }
+      assertValidNewWalletLimit(data)
+      return { kind, data }
+    }
+    case 'claimable_balance': {
+      const data = claimableBalanceFromJson(raw as ClaimableBalanceJson, tenantId)
+      assertValidNewClaimableBalance(data)
+      return { kind, data }
+    }
+    case 'movement_confirmation': {
+      const data = confirmationFromJson(raw as MovementConfirmationJson, tenantId, raw.movementId)!
+      assertValidConfirmationStatus(data.status)
+      if (typeof data.movementId !== 'string' || typeof data.horizon !== 'string' || !Number.isSafeInteger(data.attempts) || data.attempts < 1) {
+        throw new Error('Invalid dump: a movement_confirmation record needs a movementId, a horizon and a positive number of attempts.')
+      }
+      return { kind, data }
+    }
   }
 }
 
@@ -562,6 +653,11 @@ export async function* dumpTenant(options: DumpTenantOptions): AsyncIterable<str
   for (const data of await store.listAccountOpenings({ tenantId })) yield emitRecord({ kind: 'account_opening', data })
   for (const data of await store.listTenantCharts(tenantId)) yield emitRecord({ kind: 'tenant_chart', data })
   for (const data of await store.listWatchedAccounts(tenantId)) yield emitRecord({ kind: 'watched_account', data })
+  for (const data of await store.listDiscoveryRules(tenantId)) yield emitRecord({ kind: 'discovery_rule', data })
+  for (const account of await store.listIgnoredDiscoveredAccounts(tenantId)) {
+    yield emitRecord({ kind: 'ignored_discovered_account', data: { account } })
+  }
+  for (const data of await store.listWalletLimits({ tenantId })) yield emitRecord({ kind: 'wallet_limit', data })
 
   const syncStates = await store.listSyncState(tenantId)
   const cursorSeen = new Set<string>()
@@ -600,7 +696,18 @@ export async function* dumpTenant(options: DumpTenantOptions): AsyncIterable<str
           yield emitRecord({ kind: 'movement_source_record', data: { ...r, movementId: m.id } })
         }
       }
+      // What a second Horizon said about these movements (#182).
+      const confirmations = await store.listMovementConfirmations({ tenantId, movementIds: page.map((m) => m.id) })
+      for (const data of confirmations) yield emitRecord({ kind: 'movement_confirmation', data })
     }
+    if (page.length < pageSize) break
+    afterSeq = page[page.length - 1]!.seq
+  }
+
+  // Claimable balances waiting for the tenant's accounts (paged by seq, #180)
+  for (let afterSeq: number | undefined; ;) {
+    const page = await store.listClaimableBalances({ tenantId, limit: pageSize, ...(afterSeq === undefined ? {} : { afterSeq }) })
+    for (const data of page) yield emitRecord({ kind: 'claimable_balance', data })
     if (page.length < pageSize) break
     afterSeq = page[page.length - 1]!.seq
   }
@@ -691,6 +798,7 @@ function referencesOf(record: DumpRecord): readonly (readonly [DumpRecordType, s
     case 'movement_source_record':
     case 'decision':
     case 'movement_valuation':
+    case 'movement_confirmation':
       return [['movement', record.data.movementId]]
     case 'internal_transfer_link':
       return record.data.movementIds.map((id) => ['movement', id] as const)

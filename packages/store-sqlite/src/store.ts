@@ -3106,7 +3106,7 @@ export class SqliteStore extends SqliteReader implements MigratableStore, Loadab
   ): Promise<Record<string, number>> {
     return this.transaction(async (tx) => {
       const db = this.writer
-      for (const tbl of ['movements', 'expectations', 'exceptions', 'events', 'journal_entries', 'entities', 'watched_accounts', 'cursors']) {
+      for (const tbl of ['movements', 'expectations', 'exceptions', 'events', 'journal_entries', 'entities', 'watched_accounts', 'cursors', 'discovery_rules', 'ignored_discovered_accounts', 'wallet_limits', 'claimable_balances']) {
         const hit = db.prepare(`SELECT 1 FROM ${tbl} WHERE tenant_id = ? LIMIT 1`).get(tenantId)
         if (hit !== undefined) {
           throw new Error(`Tenant ${tenantId} already exists and has records; load refuses non-empty tenants.`)
@@ -3263,6 +3263,34 @@ export class SqliteStore extends SqliteReader implements MigratableStore, Loadab
             break
           case 'parked_event':
             deferredParked.push(rec.data)
+            break
+          case 'discovery_rule':
+            db.prepare('INSERT INTO discovery_rules (id, tenant_id, sponsor, max_accounts, last_run_at, last_count, last_error, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(
+              rec.data.id, tenantId, rec.data.sponsor, rec.data.maxAccounts, ms(rec.data.lastRunAt), rec.data.lastCount, rec.data.lastError, rec.data.createdAt.getTime(), rec.data.updatedAt.getTime(),
+            )
+            break
+          case 'ignored_discovered_account':
+            // The dump does not say when the account was dropped: the load is when this store learned it.
+            db.prepare('INSERT INTO ignored_discovered_accounts (tenant_id, account, removed_at) VALUES (?, ?, ?)').run(
+              tenantId, rec.data.account, this.now().getTime(),
+            )
+            break
+          case 'wallet_limit':
+            db.prepare('INSERT INTO wallet_limits (id, tenant_id, account, asset, min_decimals, min_amount, max_decimals, max_amount, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(
+              rec.data.id, tenantId, rec.data.account, rec.data.asset, rec.data.minAmount?.decimals ?? null, rec.data.minAmount?.raw.toString() ?? null, rec.data.maxAmount?.decimals ?? null, rec.data.maxAmount?.raw.toString() ?? null, rec.data.createdAt.getTime(), rec.data.updatedAt.getTime(),
+            )
+            break
+          case 'claimable_balance': {
+            const [mt, mv, mb] = memoColumns(rec.data.memo)
+            db.prepare('INSERT INTO claimable_balances (id, tenant_id, network, account, balance_id, asset, decimals, amount, creator, memo_type, memo_value, memo_text, tx_hash, ledger, claimable_from, claimable_until, conditions, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(
+              rec.data.id, tenantId, rec.data.network, rec.data.account, rec.data.balanceId, rec.data.amount.asset, rec.data.amount.decimals, rec.data.amount.raw.toString(), rec.data.creator, mt, mv, mb, rec.data.txHash, rec.data.ledger, ms(rec.data.claimableFrom), ms(rec.data.claimableUntil), rec.data.conditions === null ? null : JSON.stringify(rec.data.conditions), rec.data.status, rec.data.createdAt.getTime(), rec.data.updatedAt.getTime(),
+            )
+            break
+          }
+          case 'movement_confirmation':
+            db.prepare('INSERT INTO movement_confirmations (tenant_id, movement_id, status, horizon, checked_at, first_attempt_at, attempts, evidence) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(
+              tenantId, rec.data.movementId, rec.data.status, rec.data.horizon, rec.data.checkedAt.getTime(), rec.data.firstAttemptAt.getTime(), rec.data.attempts, rec.data.evidence === null ? null : JSON.stringify(rec.data.evidence),
+            )
             break
         }
       }

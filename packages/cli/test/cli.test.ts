@@ -184,6 +184,23 @@ describe('nostro migrate', () => {
     expect(loaded.stdout).toContain('Left out 1 API key(s)')
   })
 
+  it('carries wallet limits and discovery rules through dump and load', async () => {
+    const srcCwd = await migrated()
+    expect((await nostro(srcCwd, ['limit', 'set', '--account', A, '--asset', 'native', '--min', '10', '--max', '500', '--tenant', 'acme'])).code).toBe(0)
+    expect((await nostro(srcCwd, ['discover', 'add', '--sponsor', B, '--max', '5', '--tenant', 'acme'])).code).toBe(0)
+    const dumpFile = join(srcCwd, 'acme.ndjson')
+    expect((await nostro(srcCwd, ['dump', '--tenant', 'acme', '--output', dumpFile])).code).toBe(0)
+
+    const dstCwd = await migrated()
+    expect((await nostro(dstCwd, ['load', dumpFile])).code).toBe(0)
+    for (const command of [['limit', 'list'], ['discover', 'list']]) {
+      const before = await nostro(srcCwd, [...command, '--tenant', 'acme', '--json'])
+      const after = await nostro(dstCwd, [...command, '--tenant', 'acme', '--json'])
+      expect(JSON.parse(before.stdout), command.join(' ')).toHaveLength(1)
+      expect(after.stdout, command.join(' ')).toBe(before.stdout)
+    }
+  })
+
   it('dumps to stdout, loads with --json, and refuses to load the same tenant twice', async () => {
     const srcCwd = await migrated()
     await nostro(srcCwd, ['expect', 'INV-OUT', '--account', A, '--amount', '5', '--tenant', 'acme'])

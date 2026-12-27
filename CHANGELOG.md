@@ -5,6 +5,14 @@ before 1.0, a minor version may change the API.
 
 ## Unreleased
 
+- **Dumps carry discovery rules, ignored discovered accounts, wallet limits, claimable balances and
+  movement confirmations.** `nostro dump` / `dumpTenant()` left these five out, so a dump and load
+  silently lost them. The dump format is now version 2 (`DUMP_FORMAT_VERSION`), with the record kinds
+  `discovery_rule`, `ignored_discovered_account`, `wallet_limit`, `claimable_balance` and
+  `movement_confirmation`, loaded by every store. A load refuses a confirmation whose movement is not
+  in the dump, and a target tenant that already has any of these rows. Version 1 dumps still load,
+  with these sections empty. An ignored account's removal time is not carried: the target records the
+  load time.
 - **Reports state their units, show whose asset it is, and never drop an account (#210).**
   _Breaking for JSON readers:_ every report amount in the HTTP API and the CLI's `--json` is now an
   exact decimal string with the asset's full precision (`"100.0000000"`, not `"1000000000"`): the

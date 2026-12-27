@@ -3661,7 +3661,7 @@ export class MysqlStore extends MysqlReader implements MigratableStore, Loadable
       const exec = <R = RowDataPacket>(sql: string, params?: readonly unknown[]): Promise<R[]> =>
         (tx as unknown as { run: <T>(s: string, p?: readonly unknown[]) => Promise<T[]> }).run<R>(sql, params)
 
-      for (const tbl of ['movements', 'expectations', 'exceptions', 'events', 'journal_entries', 'entities', 'watched_accounts', 'cursors']) {
+      for (const tbl of ['movements', 'expectations', 'exceptions', 'events', 'journal_entries', 'entities', 'watched_accounts', 'cursors', 'discovery_rules', 'ignored_discovered_accounts', 'wallet_limits', 'claimable_balances']) {
         const hit = await exec(`SELECT 1 FROM ${this.s}.${tbl} WHERE tenant_id = ? LIMIT 1`, [tenantId])
         if (hit.length > 0) {
           throw new Error(`Tenant ${tenantId} already exists and has records; load refuses non-empty tenants.`)
@@ -3825,6 +3825,34 @@ export class MysqlStore extends MysqlReader implements MigratableStore, Loadable
             break
           case 'parked_event':
             deferredParked.push(rec.data)
+            break
+          case 'discovery_rule':
+            await exec(`INSERT INTO ${this.s}.discovery_rules (id, tenant_id, sponsor, max_accounts, last_run_at, last_count, last_error, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, [
+              rec.data.id, tenantId, rec.data.sponsor, rec.data.maxAccounts, rec.data.lastRunAt, rec.data.lastCount, rec.data.lastError, rec.data.createdAt, rec.data.updatedAt,
+            ])
+            break
+          case 'ignored_discovered_account':
+            // The dump does not say when the account was dropped: the load is when this store learned it.
+            await exec(`INSERT INTO ${this.s}.ignored_discovered_accounts (tenant_id, account, removed_at) VALUES (?, ?, ?)`, [
+              tenantId, rec.data.account, this.now(),
+            ])
+            break
+          case 'wallet_limit':
+            await exec(`INSERT INTO ${this.s}.wallet_limits (id, tenant_id, account, asset, min_decimals, min_amount, max_decimals, max_amount, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [
+              rec.data.id, tenantId, rec.data.account, rec.data.asset, rec.data.minAmount?.decimals ?? null, rec.data.minAmount?.raw.toString() ?? null, rec.data.maxAmount?.decimals ?? null, rec.data.maxAmount?.raw.toString() ?? null, rec.data.createdAt, rec.data.updatedAt,
+            ])
+            break
+          case 'claimable_balance': {
+            const [mt, mv, mb] = memoColumns(rec.data.memo)
+            await exec(`INSERT INTO ${this.s}.claimable_balances (id, tenant_id, network, account, balance_id, asset, decimals, amount, creator, memo_type, memo_value, memo_text, tx_hash, ledger, claimable_from, claimable_until, conditions, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [
+              rec.data.id, tenantId, rec.data.network, rec.data.account, rec.data.balanceId, rec.data.amount.asset, rec.data.amount.decimals, rec.data.amount.raw.toString(), rec.data.creator, mt, mv, mb, rec.data.txHash, rec.data.ledger, rec.data.claimableFrom, rec.data.claimableUntil, rec.data.conditions === null ? null : JSON.stringify(rec.data.conditions), rec.data.status, rec.data.createdAt, rec.data.updatedAt,
+            ])
+            break
+          }
+          case 'movement_confirmation':
+            await exec(`INSERT INTO ${this.s}.movement_confirmations (tenant_id, movement_id, status, horizon, checked_at, first_attempt_at, attempts, evidence) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, [
+              tenantId, rec.data.movementId, rec.data.status, rec.data.horizon, rec.data.checkedAt, rec.data.firstAttemptAt, rec.data.attempts, rec.data.evidence === null ? null : JSON.stringify(rec.data.evidence),
+            ])
             break
         }
       }

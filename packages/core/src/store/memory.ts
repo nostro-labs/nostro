@@ -2499,7 +2499,11 @@ export class MemoryStore extends MemoryReader implements LoadableStore, TenantAd
         [...draft.events.values()].some((r) => r.tenantId === tenantId) ||
         [...draft.journal.values()].some((r) => r.tenantId === tenantId) ||
         [...draft.entities.values()].some((r) => r.tenantId === tenantId) ||
-        [...draft.watched.values()].some((r) => r.tenantId === tenantId)
+        [...draft.watched.values()].some((r) => r.tenantId === tenantId) ||
+        [...draft.discoveryRules.values()].some((r) => r.tenantId === tenantId) ||
+        [...draft.ignoredDiscovered.keys()].some((k) => (JSON.parse(k) as string[])[0] === tenantId) ||
+        [...draft.walletLimits.values()].some((r) => r.tenantId === tenantId) ||
+        [...draft.claimables.values()].some((r) => r.tenantId === tenantId)
       if (hasTenant) {
         throw new Error(`Tenant ${tenantId} already exists and has records; load refuses non-empty tenants.`)
       }
@@ -2645,6 +2649,24 @@ export class MemoryStore extends MemoryReader implements LoadableStore, TenantAd
             break
           case 'parked_event':
             deferredParked.push(rec.data)
+            break
+          case 'discovery_rule':
+            draft.discoveryRules.set(key(tenantId, rec.data.sponsor), Object.freeze({ ...rec.data, tenantId }))
+            break
+          case 'ignored_discovered_account':
+            // The dump does not say when the account was dropped: the load is when this store learned it.
+            draft.ignoredDiscovered.set(key(tenantId, rec.data.account), this.now())
+            break
+          case 'wallet_limit':
+            draft.walletLimits.set(key(tenantId, rec.data.account, rec.data.asset), Object.freeze({ ...rec.data, tenantId }))
+            break
+          case 'claimable_balance': {
+            const balance = Object.freeze({ ...rec.data, tenantId, seq: ++draft.claimableSeq })
+            draft.claimables.set(claimableKey(balance), balance)
+            break
+          }
+          case 'movement_confirmation':
+            draft.confirmations.set(confirmationKey(tenantId, rec.data.movementId), Object.freeze({ ...rec.data, tenantId }))
             break
         }
       }

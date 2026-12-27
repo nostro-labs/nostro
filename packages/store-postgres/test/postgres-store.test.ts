@@ -972,16 +972,14 @@ if (pool === undefined) {
           schedules: 'schedule',
           // An audit trail of API calls, kept by the server that served them.
           api_writes: 'omitted',
-          // Not carried by dumps yet: a load does not restore these.
-          discovery_rules: 'not yet dumped',
-          ignored_discovered_accounts: 'not yet dumped',
-          wallet_limits: 'not yet dumped',
-          claimable_balances: 'not yet dumped',
-          movement_confirmations: 'not yet dumped',
+          discovery_rules: 'discovery_rule',
+          ignored_discovered_accounts: 'ignored_discovered_account',
+          wallet_limits: 'wallet_limit',
+          claimable_balances: 'claimable_balance',
+          movement_confirmations: 'movement_confirmation',
         }
         const covered = new Set<string>(DUMP_RECORD_TYPES)
         covered.add('omitted')
-        covered.add('not yet dumped')
         for (const table of TENANT_TABLES) {
           const mapped = tableToRecord[table]
           expect(mapped, `TENANT_TABLES.${table} has no dump mapping`).toBeDefined()
