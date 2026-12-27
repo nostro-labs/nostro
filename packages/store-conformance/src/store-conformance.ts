@@ -3177,5 +3177,42 @@ export function describeStoreConformance(
         expect(exs).toHaveLength(1)
       })
     })
+
+    describe('tenant scoping', () => {
+      it("refuses a list query that names no tenant rather than returning every tenant's rows", async () => {
+        await record({ tenantId: T })
+        await record({ tenantId: T2 })
+        await store.transaction((tx) => tx.insertExpectation({ tenantId: T2, reference: 'INV-T2', account: ACCOUNT, amount: usdc('1') }))
+        // Typed callers cannot leave the tenant out; JavaScript callers and bad input can.
+        const lists: [string, (q: never) => Promise<unknown>][] = [
+          ['listMovements', (q) => store.listMovements(q)],
+          ['listExpectations', (q) => store.listExpectations(q)],
+          ['listSchedules', (q) => store.listSchedules(q)],
+          ['listAllocations', (q) => store.listAllocations(q)],
+          ['listDecisions', (q) => store.listDecisions(q)],
+          ['listExceptions', (q) => store.listExceptions(q)],
+          ['listEvents', (q) => store.listEvents(q)],
+          ['listJournalEntries', (q) => store.listJournalEntries(q)],
+          ['listRefundLinks', (q) => store.listRefundLinks(q)],
+          ['listInternalTransferLinks', (q) => store.listInternalTransferLinks(q)],
+          ['listEntities', (q) => store.listEntities(q)],
+          ['listAccountEntities', (q) => store.listAccountEntities(q)],
+          ['listAccountOpenings', (q) => store.listAccountOpenings(q)],
+          ['listValuations', (q) => store.listValuations(q)],
+          ['listWalletLimits', (q) => store.listWalletLimits(q)],
+          ['listClaimableBalances', (q) => store.listClaimableBalances(q)],
+          ['listMovementConfirmations', (q) => store.listMovementConfirmations(q)],
+          ['listDeliveryAttempts', (q) => store.listDeliveryAttempts(q)],
+          ['listRewinds', (q) => store.listRewinds(q)],
+          ['listApiWrites', (q) => store.listApiWrites(q)],
+        ]
+        for (const [method, list] of lists) {
+          for (const query of [{}, { tenantId: undefined }, { tenantId: '' }, { tenantId: null }]) {
+            await expect(list(query as never), `${method}(${JSON.stringify(query)})`).rejects.toBeInstanceOf(ValidationError)
+          }
+        }
+        expect((await store.listMovements({ tenantId: T })).map((m) => m.tenantId)).toEqual([T])
+      })
+    })
   })
 }

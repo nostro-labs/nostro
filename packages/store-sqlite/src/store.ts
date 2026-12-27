@@ -16,7 +16,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, renameSync, unlinkSync } from 'node:fs'
 import { resolve } from 'node:path'
 import Database from 'better-sqlite3'
-import { EventHistoryPrunedError } from '@nostro-labs/nostro'
+import { EventHistoryPrunedError, requireTenantId } from '@nostro-labs/nostro'
 import type {
   ExportBatch,
   NewExportBatch,
@@ -686,6 +686,13 @@ class Where {
   readonly params: Param[] = []
   private readonly clauses: string[] = []
 
+  /** The query's tenant: required, so a missing one fails instead of matching every tenant. */
+  tenant(column: string, tenantId: unknown): this {
+    this.params.push(requireTenantId(tenantId))
+    this.clauses.push(`${column} = ?`)
+    return this
+  }
+
   add(sql: string, ...values: (Param | undefined)[]): this {
     if (values.every((value) => value !== undefined)) {
       this.params.push(...(values as Param[]))
@@ -832,7 +839,7 @@ class SqliteReader implements StoreReader {
     const order = movementOrder(q)
     const desc = order === 'desc'
     const w = new Where()
-      .add('tenant_id = ?', q.tenantId)
+      .tenant('tenant_id', q.tenantId)
       .in('id', q.ids)
       .add('disposition = ?', q.disposition)
       .add('account = ?', q.account)
@@ -885,7 +892,7 @@ class SqliteReader implements StoreReader {
 
   async listClaimableBalances(q: ClaimableBalanceQuery): Promise<ClaimableBalance[]> {
     const w = new Where()
-      .add('tenant_id = ?', q.tenantId)
+      .tenant('tenant_id', q.tenantId)
       .add('network = ?', q.network)
       .add('account = ?', q.account)
       .add('asset = ?', q.asset)
@@ -904,7 +911,7 @@ class SqliteReader implements StoreReader {
 
   async listMovementConfirmations(q: MovementConfirmationQuery): Promise<MovementConfirmation[]> {
     const w = new Where()
-      .add('c.tenant_id = ?', q.tenantId)
+      .tenant('c.tenant_id', q.tenantId)
       .in('c.movement_id', q.movementIds)
       .in('c.status', q.status)
       .add('c.first_attempt_at < ?', q.firstAttemptBefore === undefined ? undefined : q.firstAttemptBefore.getTime())
@@ -933,7 +940,7 @@ class SqliteReader implements StoreReader {
 
   async listSchedules(query: ScheduleQuery): Promise<Schedule[]> {
     const w = new Where()
-w.add('tenant_id = ?', query.tenantId)
+w.tenant('tenant_id', query.tenantId)
     if (query.activeOnly) w.add('ended_at IS NULL')
     return this.all(`SELECT * FROM schedules${w} ORDER BY start_at, id${w.limit(query.limit ?? 100)}`, w.params).map(toSchedule)
   }
@@ -952,7 +959,7 @@ w.add('tenant_id = ?', query.tenantId)
   async listExpectations(q: ExpectationQuery): Promise<Expectation[]> {
     const desc = q.order === 'desc'
     const w = new Where()
-      .add('tenant_id = ?', q.tenantId)
+      .tenant('tenant_id', q.tenantId)
       .in('id', q.ids)
       .add('account = ?', q.account)
       .add('asset = ?', q.asset)
@@ -982,7 +989,7 @@ w.add('tenant_id = ?', query.tenantId)
 
   async listAllocations(q: AllocationQuery): Promise<Allocation[]> {
     const w = new Where()
-      .add('tenant_id = ?', q.tenantId)
+      .tenant('tenant_id', q.tenantId)
       .add('id = ?', q.id)
       .add('movement_id = ?', q.movementId)
       .add('expectation_id = ?', q.expectationId)
@@ -1019,7 +1026,7 @@ w.add('tenant_id = ?', query.tenantId)
 
   async listDecisions(q: DecisionQuery): Promise<DecisionRecord[]> {
     const w = new Where()
-      .add('tenant_id = ?', q.tenantId)
+      .tenant('tenant_id', q.tenantId)
       .add('movement_id = ?', q.movementId)
       .add('decided_at >= ?', q.from === undefined ? undefined : q.from.getTime())
       .add('decided_at < ?', q.to === undefined ? undefined : q.to.getTime())
@@ -1036,7 +1043,7 @@ w.add('tenant_id = ?', query.tenantId)
   async listExceptions(q: ExceptionQuery): Promise<ExceptionRecord[]> {
     const desc = q.order === 'desc'
     const w = new Where()
-      .add('tenant_id = ?', q.tenantId)
+      .tenant('tenant_id', q.tenantId)
       .in('id', q.ids)
       .add('status = ?', q.status)
       .add('code = ?', q.code)
@@ -1049,11 +1056,12 @@ w.add('tenant_id = ?', query.tenantId)
   }
 
   async listEvents(q: EventQuery): Promise<OutboxEvent[]> {
+    requireTenantId(q.tenantId)
     const prunedThrough = await this.getEventsPrunedThrough(q.tenantId)
     if (q.afterSeq !== undefined && q.afterSeq < prunedThrough) {
       throw new EventHistoryPrunedError(q.tenantId, q.afterSeq, prunedThrough)
     }
-    const w = new Where().add('tenant_id = ?', q.tenantId).add('subject_id = ?', q.subjectId).add('seq > ?', q.afterSeq)
+    const w = new Where().tenant('tenant_id', q.tenantId).add('subject_id = ?', q.subjectId).add('seq > ?', q.afterSeq)
     return this.all(`SELECT * FROM events${w} ORDER BY seq${w.limit(q.limit)}`, w.params).map(toEvent)
   }
 
@@ -1069,7 +1077,7 @@ w.add('tenant_id = ?', query.tenantId)
 
   async listDeliveryAttempts(q: DeliveryAttemptQuery): Promise<DeliveryAttempt[]> {
     const w = new Where()
-      .add('tenant_id = ?', q.tenantId)
+      .tenant('tenant_id', q.tenantId)
       .add('consumer = ?', q.consumer)
       .add('outcome = ?', q.outcome)
       .add('seq < ?', q.beforeSeq)
@@ -1095,7 +1103,7 @@ w.add('tenant_id = ?', query.tenantId)
   }
 
   async listRewinds(q: RewindQuery): Promise<Rewind[]> {
-    const w = new Where().add('tenant_id = ?', q.tenantId).add('consumer = ?', q.consumer)
+    const w = new Where().tenant('tenant_id', q.tenantId).add('consumer = ?', q.consumer)
     return this.all(`SELECT * FROM webhook_rewinds${w} ORDER BY seq DESC${w.limit(q.limit ?? DELIVERY_ATTEMPT_LIMIT)}`, w.params).map(toRewind)
   }
 
@@ -1119,7 +1127,7 @@ w.add('tenant_id = ?', query.tenantId)
   }
 
   async listEntities(q: EntityQuery): Promise<Entity[]> {
-    const w = new Where().add('tenant_id = ?', q.tenantId)
+    const w = new Where().tenant('tenant_id', q.tenantId)
     return this.all(`SELECT * FROM entities${w} ORDER BY id${w.limit(q.limit)}`, w.params).map(toEntity)
   }
 
@@ -1133,7 +1141,7 @@ w.add('tenant_id = ?', query.tenantId)
 
   async listAccountEntities(q: AccountEntityQuery): Promise<AccountEntity[]> {
     const w = new Where()
-      .add('tenant_id = ?', q.tenantId)
+      .tenant('tenant_id', q.tenantId)
       .add('network = ?', q.network)
       .add('account = ?', q.account)
       .add('entity_id = ?', q.entityId)
@@ -1147,9 +1155,10 @@ w.add('tenant_id = ?', query.tenantId)
   }
 
   async listInternalTransferLinks(q: InternalTransferQuery): Promise<InternalTransferLink[]> {
+    requireTenantId(q.tenantId)
     if (q.movementIds?.length === 0) return []
     const w = new Where()
-      .add('tenant_id = ?', q.tenantId)
+      .tenant('tenant_id', q.tenantId)
       .add('network = ?', q.network)
       .add('tx_hash = ?', q.txHash)
     if (q.movementIds !== undefined) {
@@ -1181,7 +1190,7 @@ w.add('tenant_id = ?', query.tenantId)
 
   async listAccountOpenings(q: AccountOpeningQuery): Promise<AccountOpening[]> {
     const w = new Where()
-      .add('tenant_id = ?', q.tenantId)
+      .tenant('tenant_id', q.tenantId)
       .add('network = ?', q.network)
       .add('account = ?', q.account)
     return this.all(`SELECT * FROM account_openings${w} ORDER BY ledger, id${w.limit(q.limit)}`, w.params)
@@ -1191,7 +1200,7 @@ w.add('tenant_id = ?', query.tenantId)
   async listJournalEntries(q: JournalQuery): Promise<JournalEntry[]> {
     const desc = q.order === 'desc'
     const w = new Where()
-      .add('tenant_id = ?', q.tenantId)
+      .tenant('tenant_id', q.tenantId)
       .add('movement_id = ?', q.movementId)
       .add('expectation_id = ?', q.expectationId)
       .add('reverses_entry_id = ?', q.reversesEntryId)
@@ -1277,7 +1286,7 @@ w.add('tenant_id = ?', query.tenantId)
 
   async listWalletLimits(q: WalletLimitQuery): Promise<WalletLimit[]> {
     const w = new Where()
-      .add('tenant_id = ?', q.tenantId)
+      .tenant('tenant_id', q.tenantId)
       .add('account = ?', q.account)
       .add('asset = ?', q.asset)
     return this.all(`SELECT * FROM wallet_limits${w} ORDER BY account, asset`, w.params).map(toWalletLimit)
@@ -1309,6 +1318,7 @@ w.add('tenant_id = ?', query.tenantId)
   }
 
   async listRefundLinks(q: RefundQuery): Promise<RefundLink[]> {
+    requireTenantId(q.tenantId)
     if (q.movementIds?.length === 0) return []
     const params: Param[] = [q.tenantId]
     let sql = 'SELECT * FROM refund_links WHERE tenant_id = ?'
@@ -1332,8 +1342,9 @@ w.add('tenant_id = ?', query.tenantId)
     return Promise.resolve(row === undefined ? null : toValuation(row))
   }
 
-  listValuations(q: ValuationQuery): Promise<MovementValuation[]> {
-    if (q.movementIds?.length === 0) return Promise.resolve([])
+  async listValuations(q: ValuationQuery): Promise<MovementValuation[]> {
+    requireTenantId(q.tenantId)
+    if (q.movementIds?.length === 0) return []
     let sql = 'SELECT * FROM movement_valuations WHERE tenant_id = ?'
     const params: Param[] = [q.tenantId]
     if (q.movementId !== undefined) {
@@ -1356,7 +1367,7 @@ w.add('tenant_id = ?', query.tenantId)
   async listApiWrites(q: ApiWriteQuery): Promise<ApiWriteAuditEntry[]> {
     const desc = q.order === 'desc'
     const w = new Where()
-      .add('s.tenant_id = ?', q.tenantId)
+      .tenant('s.tenant_id', q.tenantId)
       .add("s.phase = 'started'")
       .add('s.key_id = ?', q.keyId)
       .add('COALESCE(f.subject_id, s.subject_id) = ?', q.subjectId)

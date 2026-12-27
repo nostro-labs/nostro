@@ -121,6 +121,7 @@ import {
   fingerprintedAmount,
   issueMuxedId,
   pickFingerprintSuffix,
+  requireTenantId,
   storedMemo,
   sameFacts,
 } from './rules.js'
@@ -446,6 +447,7 @@ abstract class MemoryReader implements StoreReader {
   protected check(): void {}
 
   async listRefundLinks(q: RefundQuery): Promise<RefundLink[]> {
+    requireTenantId(q.tenantId)
     this.check()
     return [...this.snapshot().refunds.values()].filter(link => link.tenantId === q.tenantId &&
       (q.creditMovementId === undefined || link.creditMovementId === q.creditMovementId) &&
@@ -496,6 +498,7 @@ abstract class MemoryReader implements StoreReader {
   }
 
   async listClaimableBalances(q: ClaimableBalanceQuery): Promise<ClaimableBalance[]> {
+    requireTenantId(q.tenantId)
     this.check()
     const out: ClaimableBalance[] = []
     for (const c of this.snapshot().claimables.values()) {
@@ -517,6 +520,7 @@ abstract class MemoryReader implements StoreReader {
   }
 
   async listMovementConfirmations(q: MovementConfirmationQuery): Promise<MovementConfirmation[]> {
+    requireTenantId(q.tenantId)
     this.check()
     if (q.movementIds?.length === 0) return []
     const movementIds = q.movementIds === undefined ? null : new Set(q.movementIds)
@@ -554,6 +558,7 @@ abstract class MemoryReader implements StoreReader {
   }
 
   async listMovements(q: MovementQuery): Promise<Movement[]> {
+    requireTenantId(q.tenantId)
     this.check()
     if (q.ids?.length === 0) return []
     const ids = q.ids === undefined ? null : new Set(q.ids)
@@ -605,6 +610,7 @@ abstract class MemoryReader implements StoreReader {
   }
 
   async listSchedules(q: ScheduleQuery): Promise<Schedule[]> {
+    requireTenantId(q.tenantId)
     this.check()
     let out = [...this.snapshot().schedules.values()].filter((sc) => sc.tenantId === q.tenantId)
     if (q.activeOnly) out = out.filter((sc) => sc.endedAt === null)
@@ -624,6 +630,7 @@ abstract class MemoryReader implements StoreReader {
   }
 
   async listExpectations(q: ExpectationQuery): Promise<Expectation[]> {
+    requireTenantId(q.tenantId)
     this.check()
     if (q.ids?.length === 0) return []
     const ids = q.ids === undefined ? null : new Set(q.ids)
@@ -665,6 +672,7 @@ abstract class MemoryReader implements StoreReader {
   }
 
   async listAllocations(q: AllocationQuery): Promise<Allocation[]> {
+    requireTenantId(q.tenantId)
     this.check()
     if (q.movementIds?.length === 0 || q.expectationIds?.length === 0) return []
     const movementIds = q.movementIds === undefined ? null : new Set(q.movementIds)
@@ -701,6 +709,7 @@ abstract class MemoryReader implements StoreReader {
   }
 
   async listDecisions(q: DecisionQuery): Promise<DecisionRecord[]> {
+    requireTenantId(q.tenantId)
     this.check()
     const out = [...this.snapshot().decisions.values()]
       .filter(
@@ -722,6 +731,7 @@ abstract class MemoryReader implements StoreReader {
   }
 
   async listExceptions(q: ExceptionQuery): Promise<ExceptionRecord[]> {
+    requireTenantId(q.tenantId)
     this.check()
     if (q.ids?.length === 0 || q.movementIds?.length === 0 || q.expectationIds?.length === 0) return []
     const ids = q.ids === undefined ? null : new Set(q.ids)
@@ -746,6 +756,7 @@ abstract class MemoryReader implements StoreReader {
   }
 
   async listEvents(q: EventQuery): Promise<OutboxEvent[]> {
+    requireTenantId(q.tenantId)
     this.check()
     const prunedThrough = this.snapshot().eventPrunedThrough.get(q.tenantId) ?? 0
     if (q.afterSeq !== undefined && q.afterSeq < prunedThrough) {
@@ -777,6 +788,7 @@ abstract class MemoryReader implements StoreReader {
   }
 
   async listDeliveryAttempts(q: DeliveryAttemptQuery): Promise<DeliveryAttempt[]> {
+    requireTenantId(q.tenantId)
     this.check()
     const out = [...this.snapshot().deliveryAttempts.values()]
       .filter((a) =>
@@ -814,6 +826,7 @@ abstract class MemoryReader implements StoreReader {
   }
 
   async listRewinds(q: RewindQuery): Promise<Rewind[]> {
+    requireTenantId(q.tenantId)
     this.check()
     return [...this.snapshot().rewinds.values()]
       .filter((r) => r.tenantId === q.tenantId && (q.consumer === undefined || r.consumer === q.consumer))
@@ -848,6 +861,7 @@ abstract class MemoryReader implements StoreReader {
   }
 
   async listEntities(q: EntityQuery): Promise<Entity[]> {
+    requireTenantId(q.tenantId)
     this.check()
     const out = [...this.snapshot().entities.values()].filter((e) => e.tenantId === q.tenantId)
     out.sort((a, b) => a.id.localeCompare(b.id))
@@ -860,6 +874,7 @@ abstract class MemoryReader implements StoreReader {
   }
 
   async listAccountEntities(q: AccountEntityQuery): Promise<AccountEntity[]> {
+    requireTenantId(q.tenantId)
     this.check()
     const out = [...this.snapshot().accountEntities.values()].filter((a) =>
       a.tenantId === q.tenantId &&
@@ -878,6 +893,7 @@ abstract class MemoryReader implements StoreReader {
   }
 
   async listInternalTransferLinks(q: InternalTransferQuery): Promise<InternalTransferLink[]> {
+    requireTenantId(q.tenantId)
     this.check()
     if (q.movementIds?.length === 0) return []
     const movementIds = q.movementIds === undefined ? null : new Set(q.movementIds)
@@ -909,6 +925,7 @@ abstract class MemoryReader implements StoreReader {
   }
 
   async listAccountOpenings(q: AccountOpeningQuery): Promise<AccountOpening[]> {
+    requireTenantId(q.tenantId)
     this.check()
     const out = [...this.snapshot().accountOpenings.values()].filter((o) =>
       o.tenantId === q.tenantId &&
@@ -920,6 +937,7 @@ abstract class MemoryReader implements StoreReader {
   }
 
   async listJournalEntries(q: JournalQuery): Promise<JournalEntry[]> {
+    requireTenantId(q.tenantId)
     this.check()
     if (q.movementIds?.length === 0) return []
     const state = this.snapshot()
@@ -1009,6 +1027,7 @@ abstract class MemoryReader implements StoreReader {
   }
 
   async listWalletLimits(q: WalletLimitQuery): Promise<WalletLimit[]> {
+    requireTenantId(q.tenantId)
     this.check()
     return [...this.snapshot().walletLimits.values()]
       .filter(
@@ -1069,6 +1088,7 @@ abstract class MemoryReader implements StoreReader {
   }
 
   async listValuations(q: ValuationQuery): Promise<MovementValuation[]> {
+    requireTenantId(q.tenantId)
     this.check()
     const out: MovementValuation[] = []
     const ids = q.movementIds === undefined ? null : new Set(q.movementIds)
@@ -1083,6 +1103,7 @@ abstract class MemoryReader implements StoreReader {
   }
 
   async listApiWrites(q: ApiWriteQuery): Promise<ApiWriteAuditEntry[]> {
+    requireTenantId(q.tenantId)
     this.check()
     const desc = q.order === 'desc'
     const byRequest = new Map<string, { started?: ApiWriteRow; finished?: ApiWriteRow }>()

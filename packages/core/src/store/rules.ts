@@ -28,6 +28,15 @@ import { Money, isSameCodeDifferentIssuer } from '../money/index.js'
 import type { Resolution, StoreTx } from './store.js'
 import { ConstraintError, NotFoundError } from './store.js'
 
+/**
+ * The tenant a query is scoped to. Anything but a non-empty string is refused:
+ * a query that names no tenant must fail, never fall back to every tenant's rows.
+ */
+export function requireTenantId(tenantId: unknown): string {
+  if (typeof tenantId !== 'string' || tenantId === '') throw new ValidationError('tenantId', 'must be a non-empty string')
+  return tenantId
+}
+
 export function sumAmounts(amounts: readonly Money[], like: Money): Money {
   return amounts.reduce((acc, m) => acc.add(m), Money.zero(like.asset, like.decimals))
 }

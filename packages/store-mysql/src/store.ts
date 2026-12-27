@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import mysql from 'mysql2/promise'
 import type { Pool, PoolConnection } from 'mysql2/promise'
 import type { ResultSetHeader, RowDataPacket } from 'mysql2'
-import { EventHistoryPrunedError, sourceRecordKey } from '@nostro-labs/nostro'
+import { EventHistoryPrunedError, requireTenantId, sourceRecordKey } from '@nostro-labs/nostro'
 import type {
   ExportBatch,
   NewExportBatch,
@@ -272,6 +272,13 @@ class Where {
   readonly params: unknown[] = []
   private readonly clauses: string[] = []
 
+  /** The query's tenant: required, so a missing one fails instead of matching every tenant. */
+  tenant(column: string, tenantId: unknown): this {
+    this.params.push(requireTenantId(tenantId))
+    this.clauses.push(`${column} = ?`)
+    return this
+  }
+
   add(sql: (p: string) => string, value: unknown): this {
     if (value !== undefined) {
       this.params.push(value)
@@ -450,11 +457,12 @@ class MysqlReader implements StoreReader {
   }
 
   async listMovements(q: MovementQuery): Promise<Movement[]> {
+    requireTenantId(q.tenantId)
     const order = movementOrder(q)
     if (q.ids?.length === 0) return []
     const desc = order === 'desc'
     const w = new Where()
-      .add((p) => `tenant_id = ${p}`, q.tenantId)
+      .tenant('tenant_id', q.tenantId)
       .in((p) => `id IN (${p})`, q.ids)
       .add((p) => `disposition = ${p}`, q.disposition)
       .add((p) => `account = ${p}`, q.account)
@@ -515,7 +523,7 @@ class MysqlReader implements StoreReader {
 
   async listClaimableBalances(q: ClaimableBalanceQuery): Promise<ClaimableBalance[]> {
     const w = new Where()
-      .add((p) => `tenant_id = ${p}`, q.tenantId)
+      .tenant('tenant_id', q.tenantId)
       .add((p) => `network = ${p}`, q.network)
       .add((p) => `account = ${p}`, q.account)
       .add((p) => `asset = ${p}`, q.asset)
@@ -534,9 +542,10 @@ class MysqlReader implements StoreReader {
   }
 
   async listMovementConfirmations(q: MovementConfirmationQuery): Promise<MovementConfirmation[]> {
+    requireTenantId(q.tenantId)
     if (q.movementIds?.length === 0) return []
     const w = new Where()
-      .add((p) => `c.tenant_id = ${p}`, q.tenantId)
+      .tenant('c.tenant_id', q.tenantId)
       .in((p) => `c.movement_id IN (${p})`, q.movementIds)
       .in((p) => `c.status IN (${p})`, q.status)
       .add((p) => `c.first_attempt_at < ${p}`, q.firstAttemptBefore)
@@ -575,10 +584,11 @@ class MysqlReader implements StoreReader {
   }
 
   async listExpectations(q: ExpectationQuery): Promise<Expectation[]> {
+    requireTenantId(q.tenantId)
     if (q.ids?.length === 0) return []
     const desc = q.order === 'desc'
     const w = new Where()
-      .add((p) => `tenant_id = ${p}`, q.tenantId)
+      .tenant('tenant_id', q.tenantId)
       .in((p) => `id IN (${p})`, q.ids)
       .add((p) => `account = ${p}`, q.account)
       .add((p) => `asset = ${p}`, q.asset)
@@ -606,9 +616,10 @@ class MysqlReader implements StoreReader {
   }
 
   async listAllocations(q: AllocationQuery): Promise<Allocation[]> {
+    requireTenantId(q.tenantId)
     if (q.movementIds?.length === 0 || q.expectationIds?.length === 0) return []
     const w = new Where()
-      .add((p) => `tenant_id = ${p}`, q.tenantId)
+      .tenant('tenant_id', q.tenantId)
       .add((p) => `id = ${p}`, q.id)
       .add((p) => `movement_id = ${p}`, q.movementId)
       .add((p) => `expectation_id = ${p}`, q.expectationId)
@@ -647,7 +658,7 @@ class MysqlReader implements StoreReader {
   }
 
   async listSchedules(query: ScheduleQuery): Promise<Schedule[]> {
-    const w = new Where().add((p) => `tenant_id = ${p}`, query.tenantId)
+    const w = new Where().tenant('tenant_id', query.tenantId)
     if (query.activeOnly) w.raw('ended_at IS NULL')
     const sql = `SELECT * FROM ${this.s}.schedules${w} ORDER BY start_at, id${w.limit(query.limit ?? 100)}`
     return (await this.run<ScheduleRow>(sql, w.params)).map(toSchedule)
@@ -663,7 +674,7 @@ class MysqlReader implements StoreReader {
 
   async listDecisions(q: DecisionQuery): Promise<DecisionRecord[]> {
     const w = new Where()
-      .add((p) => `tenant_id = ${p}`, q.tenantId)
+      .tenant('tenant_id', q.tenantId)
       .add((p) => `movement_id = ${p}`, q.movementId)
       .add((p) => `decided_at >= ${p}`, q.from)
       .add((p) => `decided_at < ${p}`, q.to)
@@ -681,10 +692,11 @@ class MysqlReader implements StoreReader {
   }
 
   async listExceptions(q: ExceptionQuery): Promise<ExceptionRecord[]> {
+    requireTenantId(q.tenantId)
     if (q.ids?.length === 0 || q.movementIds?.length === 0 || q.expectationIds?.length === 0) return []
     const desc = q.order === 'desc'
     const w = new Where()
-      .add((p) => `tenant_id = ${p}`, q.tenantId)
+      .tenant('tenant_id', q.tenantId)
       .in((p) => `id IN (${p})`, q.ids)
       .add((p) => `status = ${p}`, q.status)
       .add((p) => `code = ${p}`, q.code)
@@ -706,7 +718,7 @@ class MysqlReader implements StoreReader {
   }
 
   async listEntities(q: EntityQuery): Promise<Entity[]> {
-    const w = new Where().add((p) => `tenant_id = ${p}`, q.tenantId)
+    const w = new Where().tenant('tenant_id', q.tenantId)
     const rows = await this.run<EntityRow>(
       `SELECT * FROM ${this.s}.entities${w} ORDER BY id${w.limit(q.limit)}`,
       w.params,
@@ -724,7 +736,7 @@ class MysqlReader implements StoreReader {
 
   async listAccountEntities(q: AccountEntityQuery): Promise<AccountEntity[]> {
     const w = new Where()
-      .add((p) => `tenant_id = ${p}`, q.tenantId)
+      .tenant('tenant_id', q.tenantId)
       .add((p) => `network = ${p}`, q.network)
       .add((p) => `account = ${p}`, q.account)
       .add((p) => `entity_id = ${p}`, q.entityId)
@@ -744,9 +756,10 @@ class MysqlReader implements StoreReader {
   }
 
   async listInternalTransferLinks(q: InternalTransferQuery): Promise<InternalTransferLink[]> {
+    requireTenantId(q.tenantId)
     if (q.movementIds?.length === 0) return []
     const w = new Where()
-      .add((p) => `tenant_id = ${p}`, q.tenantId)
+      .tenant('tenant_id', q.tenantId)
       .add((p) => `network = ${p}`, q.network)
       .add((p) => `tx_hash = ${p}`, q.txHash)
       .pair((a, b) => `(movement_a IN (${a}) OR movement_b IN (${b}))`, q.movementIds)
@@ -779,7 +792,7 @@ class MysqlReader implements StoreReader {
 
   async listAccountOpenings(q: AccountOpeningQuery): Promise<AccountOpening[]> {
     const w = new Where()
-      .add((p) => `tenant_id = ${p}`, q.tenantId)
+      .tenant('tenant_id', q.tenantId)
       .add((p) => `network = ${p}`, q.network)
       .add((p) => `account = ${p}`, q.account)
     const rows = await this.run<AccountOpeningRow>(
@@ -790,10 +803,11 @@ class MysqlReader implements StoreReader {
   }
 
   async listJournalEntries(q: JournalQuery): Promise<JournalEntry[]> {
+    requireTenantId(q.tenantId)
     if (q.movementIds?.length === 0) return []
     const desc = q.order === 'desc'
     const w = new Where()
-      .add((p) => `tenant_id = ${p}`, q.tenantId)
+      .tenant('tenant_id', q.tenantId)
       .add((p) => `movement_id = ${p}`, q.movementId)
       .add((p) => `expectation_id = ${p}`, q.expectationId)
       .add((p) => `reverses_entry_id = ${p}`, q.reversesEntryId)
@@ -825,12 +839,13 @@ class MysqlReader implements StoreReader {
   }
 
   async listEvents(q: EventQuery): Promise<OutboxEvent[]> {
+    requireTenantId(q.tenantId)
     const prunedThrough = await this.getEventsPrunedThrough(q.tenantId)
     if (q.afterSeq !== undefined && q.afterSeq < prunedThrough) {
       throw new EventHistoryPrunedError(q.tenantId, q.afterSeq, prunedThrough)
     }
     const w = new Where()
-      .add((p) => `tenant_id = ${p}`, q.tenantId)
+      .tenant('tenant_id', q.tenantId)
       .add((p) => `subject_id = ${p}`, q.subjectId)
       .add((p) => `seq > ${p}`, q.afterSeq)
     return (await this.run<EventRow>(`SELECT * FROM ${this.s}.events${w} ORDER BY seq${w.limit(q.limit)}`, w.params)).map(toEvent)
@@ -854,7 +869,7 @@ class MysqlReader implements StoreReader {
 
   async listDeliveryAttempts(q: DeliveryAttemptQuery): Promise<DeliveryAttempt[]> {
     const w = new Where()
-      .add((p) => `tenant_id = ${p}`, q.tenantId)
+      .tenant('tenant_id', q.tenantId)
       .add((p) => `consumer = ${p}`, q.consumer)
       .add((p) => `outcome = ${p}`, q.outcome)
       .add((p) => `seq < ${p}`, q.beforeSeq)
@@ -884,7 +899,7 @@ class MysqlReader implements StoreReader {
   }
 
   async listRewinds(q: RewindQuery): Promise<Rewind[]> {
-    const w = new Where().add((p) => `tenant_id = ${p}`, q.tenantId).add((p) => `consumer = ${p}`, q.consumer)
+    const w = new Where().tenant('tenant_id', q.tenantId).add((p) => `consumer = ${p}`, q.consumer)
     const rows = await this.run<RewindRow>(
       `SELECT * FROM ${this.s}.webhook_rewinds${w} ORDER BY seq DESC${w.limit(q.limit ?? DELIVERY_ATTEMPT_LIMIT)}`,
       w.params,
@@ -978,7 +993,7 @@ class MysqlReader implements StoreReader {
 
   async listWalletLimits(q: WalletLimitQuery): Promise<WalletLimit[]> {
     const w = new Where()
-      .add((p) => `tenant_id = ${p}`, q.tenantId)
+      .tenant('tenant_id', q.tenantId)
       .add((p) => `account = ${p}`, q.account)
       .add((p) => `asset = ${p}`, q.asset)
     const rows = await this.run<WalletLimitDbRow>(`SELECT * FROM ${this.s}.wallet_limits${w} ORDER BY account, asset`, w.params)
@@ -1037,9 +1052,10 @@ class MysqlReader implements StoreReader {
   }
 
   async listRefundLinks(q: RefundQuery): Promise<RefundLink[]> {
+    requireTenantId(q.tenantId)
     if (q.movementIds?.length === 0) return []
     const w = new Where()
-      .add((p) => `tenant_id = ${p}`, q.tenantId)
+      .tenant('tenant_id', q.tenantId)
       .add((p) => `credit_movement_id = ${p}`, q.creditMovementId)
       .add((p) => `refund_movement_id = ${p}`, q.refundMovementId)
       .pair((a, b) => `(credit_movement_id IN (${a}) OR refund_movement_id IN (${b}))`, q.movementIds)
@@ -1071,6 +1087,7 @@ class MysqlReader implements StoreReader {
   }
 
   async listValuations(q: ValuationQuery): Promise<MovementValuation[]> {
+    requireTenantId(q.tenantId)
     if (q.movementIds?.length === 0) return []
     let sql = `SELECT * FROM ${this.s}.movement_valuations WHERE tenant_id = ?`
     const params: unknown[] = [q.tenantId]
@@ -1094,7 +1111,7 @@ class MysqlReader implements StoreReader {
   async listApiWrites(q: ApiWriteQuery): Promise<ApiWriteAuditEntry[]> {
     const desc = q.order === 'desc'
     const w = new Where()
-      .add((p) => `s.tenant_id = ${p}`, q.tenantId)
+      .tenant('s.tenant_id', q.tenantId)
       .add(() => `s.phase = 'started'`, true)
       .add((p) => `s.key_id = ${p}`, q.keyId)
       .add((p) => `COALESCE(f.subject_id, s.subject_id) = ${p}`, q.subjectId)
