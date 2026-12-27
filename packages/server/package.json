@@ -42,7 +42,7 @@
     "test": "vitest run --coverage"
   },
   "dependencies": {
-    "fastify": "^5.12.5"
+    "fastify": "^5.12.10"
   },
   "peerDependencies": {
     "@nostro-labs/nostro": "workspace:^"
