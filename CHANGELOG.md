@@ -20,6 +20,11 @@ before 1.0, a minor version may change the API.
   balances, movement confirmations, API write audit rows and accrual mode, and did not count them in
   the removal record. The tenant-admin conformance suite now checks, for every store, that the
   removal record counts every tenant table and that nothing of the tenant is left afterwards.
+- **The API write audit works on PostgreSQL and MySQL.** `listApiWrites()` bound a parameter its SQL
+  never used. On PostgreSQL every call failed (`bind message supplies 2 parameters`), so `GET /audit`
+  and `nostro audit` errored; on MySQL each filter, page cursor and limit was bound to the value
+  meant for the one before it, so a filtered or paged audit query returned the wrong rows. A new
+  conformance test lists, filters and pages audit entries on every store.
 - **Reports state their units, show whose asset it is, and never drop an account (#210).**
   _Breaking for JSON readers:_ every report amount in the HTTP API and the CLI's `--json` is now an
   exact decimal string with the asset's full precision (`"100.0000000"`, not `"1000000000"`): the

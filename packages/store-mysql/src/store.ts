@@ -1117,7 +1117,7 @@ class MysqlReader implements StoreReader {
     const desc = q.order === 'desc'
     const w = new Where()
       .tenant('s.tenant_id', q.tenantId)
-      .add(() => `s.phase = 'started'`, true)
+      .raw(`s.phase = 'started'`)
       .add((p) => `s.key_id = ${p}`, q.keyId)
       .add((p) => `COALESCE(f.subject_id, s.subject_id) = ${p}`, q.subjectId)
       .add((p) => `s.operation_id = ${p}`, q.operationId)

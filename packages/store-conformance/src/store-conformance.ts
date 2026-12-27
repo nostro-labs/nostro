@@ -9,9 +9,11 @@ import { describeRefundConformance } from './refund-conformance.js'
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type {
+  ApiWriteAuditEntry,
   Disposition,
   HubbleTransferRow,
   NewAccountOpening,
+  NewApiWriteRow,
   NewDeliveryAttempt,
   NewException,
   NewInternalTransferLink,
@@ -666,6 +668,52 @@ export function describeStoreConformance(
         expect(kept.expiresAt?.toISOString()).toBe(own.toISOString())
         expect((await store.findApiKeyByDigest(digestOf(8)))?.replacedBy).toBe('new')
         await expect(store.transaction((tx) => tx.replaceApiKey('nope', 'new', overlap))).rejects.toMatchObject({ code: 'NOT_FOUND' })
+      })
+    })
+
+    describe('API write audit', () => {
+      const at = (time: string) => new Date(`2026-10-01T${time}Z`)
+      const write = (requestId: string, phase: 'started' | 'finished', over: Partial<NewApiWriteRow> = {}): NewApiWriteRow => ({
+        requestId, phase, tenantId: T, occurredAt: at('10:00:00'), keyId: 'k1', keyLabel: 'ci', method: 'POST',
+        operationId: 'createEntity', subjectId: null, bodySha256: null, statusCode: null, problemCode: null, ...over,
+      })
+      const ids = (rows: readonly ApiWriteAuditEntry[]) => rows.map((r) => r.requestId)
+
+      it('pairs each write with how it finished, and filters by key, subject, operation, time and page', async () => {
+        await store.transaction(async (tx) => {
+          await tx.insertApiWrite(write('req-1', 'started', { subjectId: 'ent-1', bodySha256: 'a'.repeat(64) }))
+          await tx.insertApiWrite(write('req-1', 'finished', { occurredAt: at('10:00:01'), subjectId: 'ent-1', statusCode: 201 }))
+          await tx.insertApiWrite(write('req-2', 'started', {
+            occurredAt: at('11:00:00'), keyId: 'k2', keyLabel: null, method: 'DELETE', operationId: 'deleteEntity', subjectId: 'ent-1',
+          }))
+          await tx.insertApiWrite(write('req-3', 'started', { occurredAt: at('12:00:00'), operationId: 'createExpectation' }))
+          await tx.insertApiWrite(write('req-3', 'finished', {
+            occurredAt: at('12:00:01'), operationId: 'createExpectation', subjectId: 'exp-1', statusCode: 409, problemCode: 'CONFLICT',
+          }))
+        })
+        await store.transaction((tx) => tx.insertApiWrite(write('req-other', 'started', { tenantId: T2 })))
+
+        const all = await store.listApiWrites({ tenantId: T })
+        expect(ids(all)).toEqual(['req-1', 'req-2', 'req-3'])
+        expect(all[0]).toMatchObject({
+          tenantId: T, keyId: 'k1', keyLabel: 'ci', method: 'POST', operationId: 'createEntity', subjectId: 'ent-1',
+          bodySha256: 'a'.repeat(64), statusCode: 201, problemCode: null,
+        })
+        expect(all[0]!.startedAt.toISOString()).toBe(at('10:00:00').toISOString())
+        expect(all[0]!.finishedAt?.toISOString()).toBe(at('10:00:01').toISOString())
+        expect(all[1]).toMatchObject({ keyId: 'k2', keyLabel: null, method: 'DELETE', finishedAt: null, statusCode: null })
+        expect(all[2]).toMatchObject({ subjectId: 'exp-1', statusCode: 409, problemCode: 'CONFLICT' })
+
+        expect(ids(await store.listApiWrites({ tenantId: T, keyId: 'k2' }))).toEqual(['req-2'])
+        expect(ids(await store.listApiWrites({ tenantId: T, subjectId: 'ent-1' }))).toEqual(['req-1', 'req-2'])
+        expect(ids(await store.listApiWrites({ tenantId: T, subjectId: 'exp-1' }))).toEqual(['req-3'])
+        expect(ids(await store.listApiWrites({ tenantId: T, operationId: 'createExpectation' }))).toEqual(['req-3'])
+        expect(ids(await store.listApiWrites({ tenantId: T, from: at('11:00:00'), to: at('12:00:00') }))).toEqual(['req-2'])
+        expect(ids(await store.listApiWrites({ tenantId: T, limit: 2 }))).toEqual(['req-1', 'req-2'])
+        expect(ids(await store.listApiWrites({ tenantId: T, order: 'desc', limit: 2 }))).toEqual(['req-3', 'req-2'])
+        expect(ids(await store.listApiWrites({ tenantId: T, afterSeq: all[0]!.seq, limit: 1 }))).toEqual(['req-2'])
+        expect(ids(await store.listApiWrites({ tenantId: T, order: 'desc', afterSeq: all[2]!.seq }))).toEqual(['req-2', 'req-1'])
+        expect(ids(await store.listApiWrites({ tenantId: T2 }))).toEqual(['req-other'])
       })
     })
 
