@@ -99,14 +99,28 @@ function collectBalances(entries: readonly JournalEntry[], account: string): Map
 
 const CASH_PREFIX_RE = /^assets:stellar:/
 
-/** Reconstruct the append-only from → to move map from migration reclass entries (#204). */
+const MIGRATION = 'Account migration: '
+
+/**
+ * Reconstruct the append-only from → to move map from migration reclass entries (#204).
+ *
+ * The sides cannot say which account was `from`: a debit balance is moved by
+ * crediting `from`, a credit balance (a liability, say) by debiting it. The
+ * description `moveAccount()` writes, `Account migration: {from} → {to}`, does.
+ */
 export function accountMovesFromEntries(entries: readonly JournalEntry[]): Map<string, string> {
   const moves = new Map<string, string>()
   for (const entry of entries) {
-    if (entry.kind !== 'reclass' || !entry.description.startsWith('Account migration:')) continue
+    if (entry.kind !== 'reclass' || !entry.description.startsWith(MIGRATION)) continue
     const credit = entry.lines.find((l) => l.side === 'credit')
     const debit = entry.lines.find((l) => l.side === 'debit')
-    if (credit !== undefined && debit !== undefined) moves.set(credit.account, debit.account)
+    if (credit === undefined || debit === undefined) continue
+    for (const [from, to] of [[credit.account, debit.account], [debit.account, credit.account]] as const) {
+      if (entry.description === `${MIGRATION}${from} → ${to}`) {
+        moves.set(from, to)
+        break
+      }
+    }
   }
   return moves
 }
@@ -147,7 +161,7 @@ export async function moveAccount(options: MoveAccountOptions): Promise<MoveAcco
     const description =
       options.note !== undefined
         ? options.note
-        : `Account migration: ${from} → ${to}`
+        : `${MIGRATION}${from} → ${to}`
 
     const movedAssets: string[] = []
     let moved = 0

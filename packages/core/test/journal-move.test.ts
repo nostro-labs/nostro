@@ -203,4 +203,22 @@ describe('accountMovesFromEntries', () => {
     const oneSided: JournalEntry = { ...migration, lines: migration.lines.filter((l) => l.side === 'debit') }
     expect(accountMovesFromEntries([oneSided])).toEqual(new Map())
   })
+
+  it('reads a moved credit balance, such as a liability, as from → to too', async () => {
+    const store = await books()
+    const from = 'liabilities:unapplied-receipts'
+    const to = 'liabilities:unapplied-stellar'
+    expect((await moveAccount({ store, tenantId: T, from, to, effectiveAt: LATER })).moved).toBe(2)
+    const all = await store.listJournalEntries({ tenantId: T })
+    expect(accountMovesFromEntries(all)).toEqual(new Map([[from, to]]))
+  })
+
+  it('reads moves of both kinds of balance from one journal', async () => {
+    const store = await books()
+    await moveAccount({ store, tenantId: T, from: 'assets:suspense', to: 'assets:s2', effectiveAt: LATER })
+    await moveAccount({ store, tenantId: T, from: 'liabilities:unapplied-receipts', to: 'liabilities:u2', effectiveAt: LATER })
+    expect(accountMovesFromEntries(await store.listJournalEntries({ tenantId: T }))).toEqual(
+      new Map([['assets:suspense', 'assets:s2'], ['liabilities:unapplied-receipts', 'liabilities:u2']]),
+    )
+  })
 })
