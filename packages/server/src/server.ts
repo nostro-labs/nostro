@@ -932,8 +932,18 @@ export function createServer(options: ServerOptions): FastifyInstance {
         '/schedules',
         {
           schema: { body: scheduleBody },
-          // A cadence's day is an integer, which the schema checks; everything else is a string.
-          preValidation: async (request) => onlyStrings({ ...(request.body as object | null), cadence: undefined }, ''),
+          // A cadence's day and the two day counts are integers, which the schema checks; everything else is a string.
+          preValidation: async (request) => {
+            const body = request.body as unknown as Record<string, unknown> | null
+            for (const key of ['dueAfterDays', 'expiresAfterDays']) {
+              // The schema would read true as 1 and null as 0; only a number of days is one.
+              const value = body?.[key]
+              if (value !== undefined && typeof value !== 'number' && typeof value !== 'string') {
+                throw new HttpProblem(400, 'invalid_request', `body.${key} must be a whole number of days.`)
+              }
+            }
+            onlyStrings({ ...body, cadence: undefined, dueAfterDays: undefined, expiresAfterDays: undefined }, '')
+          },
         },
         async (request, reply) => {
           const input = toNewSchedule(request.tenantId, request.body)

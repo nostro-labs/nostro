@@ -570,6 +570,8 @@ type Schedule struct {
 	EndAt            *string         `json:"endAt"`
 	Active           bool            `json:"active"`
 	CreatedAt        string          `json:"createdAt,omitempty"`
+	DueAfterDays     int             `json:"dueAfterDays"`
+	ExpiresAfterDays *int            `json:"expiresAfterDays"`
 }
 type SchedulePage struct {
 	Data []Schedule `json:"data"`
@@ -586,6 +588,9 @@ type CreateScheduleRequest struct {
 	Cadence          json.RawMessage `json:"cadence"`
 	StartAt          string          `json:"startAt"`
 	EndAt            *string         `json:"endAt,omitempty"`
+	// DueAfterDays and ExpiresAfterDays are whole UTC days from each period date.
+	DueAfterDays     *int `json:"dueAfterDays,omitempty"`
+	ExpiresAfterDays *int `json:"expiresAfterDays,omitempty"`
 }
 
 // ClaimableBalanceMatch is the open expectation a claimable balance's memo matches.

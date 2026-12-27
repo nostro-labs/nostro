@@ -206,6 +206,30 @@ describe('POST /v1/schedules', () => {
     })
   }, 30_000)
 
+  it('takes dueAfterDays and expiresAfterDays as JSON integers, as the schema and OpenAPI describe them', async () => {
+    const { app, post } = serve()
+    const base = { referencePattern: 'D-{period}', account: A, amount: '1', cadence: { kind: 'daily' }, startAt: '2026-01-01T00:00:00Z' }
+    const res = await post('/v1/schedules', { ...base, dueAfterDays: 3, expiresAfterDays: 14 })
+    expect(res.statusCode, res.body).toBe(201)
+    expect(res.json()).toMatchObject({ dueAfterDays: 3, expiresAfterDays: 14 })
+    expect((await app.inject({ url: `/v1/schedules/${res.json().id}`, headers })).json()).toMatchObject({ dueAfterDays: 3, expiresAfterDays: 14 })
+    for (const [over, detail] of [
+      [{ dueAfterDays: 1.5 }, /dueAfterDays must be integer/],
+      [{ dueAfterDays: -1 }, /dueAfterDays must be >= 0/],
+      [{ expiresAfterDays: 3650001 }, /expiresAfterDays must be <= 3650000/],
+      [{ dueAfterDays: true }, /^body\.dueAfterDays must be a whole number of days\.$/],
+      [{ expiresAfterDays: null }, /^body\.expiresAfterDays must be a whole number of days\.$/],
+    ] as const) {
+      const refused = await post('/v1/schedules', { ...base, referencePattern: `D${JSON.stringify(over).length}-{period}`, ...over })
+      expect(refused.statusCode, JSON.stringify(over)).toBe(400)
+      expect(refused.json().detail, JSON.stringify(over)).toMatch(detail)
+    }
+    // Every other number is still refused: an amount is never a JSON number.
+    const amount = await post('/v1/schedules', { ...base, referencePattern: 'E-{period}', amount: 1 })
+    expect(amount.statusCode).toBe(400)
+    expect(amount.json().detail).toBe('body.amount must be a string: amounts and ids are sent as strings.')
+  }, 30_000)
+
   it('lower-cases a return memo, and refuses an asset or amount it cannot keep exactly', async () => {
     const { post } = serve()
     const base = { referencePattern: 'R-{period}', account: A, amount: '1', cadence: { kind: 'daily' }, startAt: '2026-01-01T00:00:00Z' }

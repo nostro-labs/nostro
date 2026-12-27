@@ -146,6 +146,10 @@ export interface ResolveExceptionsBody {
 }
 
 export interface CreateScheduleBody {
+  /** UTC days from the period date to the due date (default 0). */
+  readonly dueAfterDays?: number
+  /** UTC days from the period date to the expiry; leave out for none. */
+  readonly expiresAfterDays?: number
   readonly referencePattern: string
   readonly account: string
   readonly amount: string

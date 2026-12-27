@@ -75,6 +75,32 @@ def test_sends_bearer_key_and_amounts_as_strings():
     assert all(not isinstance(v, float) for v in body.values())
 
 
+def test_create_schedule_sends_day_counts_as_integers():
+    opener = FakeOpener(FakeResponse(b'{"id":"s1","dueAfterDays":2,"expiresAfterDays":14}', status=201))
+    client = Client("http://example.test", API_KEY, opener=opener)
+
+    result = client.create_schedule(
+        referencePattern="SUB-{period}",
+        account=ACCOUNT,
+        amount="10",
+        cadence={"kind": "daily"},
+        startAt="2026-01-01T00:00:00Z",
+        dueAfterDays=2,
+        expiresAfterDays=14,
+    )
+
+    assert result["dueAfterDays"] == 2
+    body = json.loads(opener.requests[0].data)
+    assert body["dueAfterDays"] == 2 and body["expiresAfterDays"] == 14
+    assert body["amount"] == "10"
+
+    opener.responses.append(FakeResponse(b'{"id":"s2"}', status=201))
+    client.create_schedule(
+        referencePattern="R-{period}", account=ACCOUNT, amount="1", cadence={"kind": "daily"}, startAt="2026-01-01T00:00:00Z"
+    )
+    assert "dueAfterDays" not in json.loads(opener.requests[1].data)
+
+
 def test_float_amount_is_refused_before_any_request():
     opener = FakeOpener(FakeResponse(b"{}"))
     client = Client("http://example.test", API_KEY, opener=opener)

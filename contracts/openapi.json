@@ -1748,6 +1748,7 @@
             },
             "dueAfterDays": {
               "default": 0,
+              "description": "UTC days from the period date to the due date: a JSON integer, unlike amounts.",
               "maximum": 3650000,
               "minimum": 0,
               "type": "integer"
@@ -1757,6 +1758,7 @@
               "type": "string"
             },
             "expiresAfterDays": {
+              "description": "UTC days from the period date to the expiry: a JSON integer. Leave it out for none.",
               "maximum": 3650000,
               "minimum": 0,
               "type": "integer"

@@ -160,3 +160,29 @@ func TestGetChartAndGainsReport(t *testing.T) {
 		t.Fatalf("gains: %+v", gains)
 	}
 }
+
+func TestCreateScheduleSendsDayCountsAsIntegers(t *testing.T) {
+	var body string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		body = string(b)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"id":"s1","referencePattern":"SUB-{period}","account":"G","amount":"10","asset":"native","direction":"credit","memo":null,"payers":[],"cadence":{"type":"daily"},"startAt":"t","endAt":null,"dueAfterDays":2,"expiresAfterDays":14}`))
+	}))
+	defer srv.Close()
+	c := NewClient(srv.URL, "key")
+	got, err := c.CreateSchedule(context.Background(), CreateScheduleRequest{
+		ReferencePattern: "SUB-{period}", Account: "G", Amount: "10", Cadence: json.RawMessage(`{"kind":"daily"}`), StartAt: "t",
+		DueAfterDays: ptr(2), ExpiresAfterDays: ptr(14),
+	})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if want := `{"referencePattern":"SUB-{period}","account":"G","amount":"10","cadence":{"kind":"daily"},"startAt":"t","dueAfterDays":2,"expiresAfterDays":14}`; body != want {
+		t.Fatalf("body: got %s want %s", body, want)
+	}
+	if got.DueAfterDays != 2 || got.ExpiresAfterDays == nil || *got.ExpiresAfterDays != 14 {
+		t.Fatalf("schedule: %+v", got)
+	}
+}

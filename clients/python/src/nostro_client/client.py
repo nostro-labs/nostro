@@ -537,8 +537,14 @@ class Client:
         memo: dict[str, str] | None = None,
         payers: list[str] | None = None,
         endAt: str | None = None,
+        dueAfterDays: int | None = None,
+        expiresAfterDays: int | None = None,
     ) -> dict[str, Any]:
-        """POST /v1/schedules -- create a schedule. Amounts go out as strings."""
+        """POST /v1/schedules -- create a schedule. Amounts go out as strings.
+
+        ``dueAfterDays`` and ``expiresAfterDays`` are whole UTC days from each
+        period date, sent as JSON integers.
+        """
         return self._request(
             "POST",
             "/v1/schedules",
@@ -553,6 +559,8 @@ class Client:
                 cadence=cadence,
                 startAt=startAt,
                 endAt=endAt,
+                dueAfterDays=dueAfterDays,
+                expiresAfterDays=expiresAfterDays,
             ),
         )
 

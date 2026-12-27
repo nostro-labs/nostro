@@ -145,7 +145,10 @@ describe('createClient', () => {
       asset: 'native',
       cadence: { kind: 'daily' },
       startAt: new Date().toISOString(),
+      dueAfterDays: 2,
+      expiresAfterDays: 14,
     })
+    expect(schedule).toMatchObject({ dueAfterDays: 2, expiresAfterDays: 14 })
     expect((await client.getSchedule(schedule.id)).id).toBe(schedule.id)
     expect((await client.endSchedule(schedule.id)).endedAt).not.toBeNull()
     expect((await client.listSchedules().page()).data.length).toBeGreaterThanOrEqual(1)
