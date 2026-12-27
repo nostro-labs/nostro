@@ -7,6 +7,7 @@ import type { JournalEntry, JournalLine, MovementValuation } from '../model/inde
 import { Money, NATIVE } from '../money/index.js'
 import { journalExportEntries } from './csv.js'
 import type { JournalCsvOptions } from './csv.js'
+import { balancedShares, proportion } from './reporting.js'
 
 export interface LedgerExportOptions extends JournalCsvOptions {
   readonly accountMap: Readonly<Record<string, string>>
@@ -71,34 +72,6 @@ function convertLineRaw(
   return (num + den / 2n) / den
 }
 
-function distributeReporting(
-  lineSizes: readonly bigint[],
-  totalRaw: bigint,
-  reportingTotalRaw: bigint,
-): bigint[] {
-  if (totalRaw === 0n) return lineSizes.map(() => 0n)
-  const quotients: bigint[] = []
-  const remainders: bigint[] = []
-  let sumQuotients = 0n
-  for (const size of lineSizes) {
-    const num = size * reportingTotalRaw
-    const q = num / totalRaw
-    const r = num % totalRaw
-    quotients.push(q)
-    remainders.push(r)
-    sumQuotients += q
-  }
-  let leftover = reportingTotalRaw - sumQuotients
-  if (leftover < 0n) leftover = 0n
-  const indices = lineSizes.map((_, i) => i).sort((a, b) => {
-    const diff = remainders[b]! - remainders[a]!
-    return diff > 0n ? 1 : diff < 0n ? -1 : a - b
-  })
-  const result = [...quotients]
-  for (let i = 0; i < leftover; i++) result[indices[i % indices.length]!]! += 1n
-  return result
-}
-
 export function formatReportingAmount(raw: bigint, decimals: number): string {
   const neg = raw < 0n
   const abs = neg ? -raw : raw
@@ -152,7 +125,6 @@ export function computeLineReportingAmounts(
     // Compute from the full entry's debit total to get the movement amount.
     const debitTotal = entry.lines.reduce((s, l) => l.side === 'debit' ? s + l.amount.raw : s, 0n)
     const movementTotal = debitTotal > 0n ? debitTotal : lines.reduce((s, l) => s + l.amount.raw, 0n)
-    const lineSizes = lines.map((l) => l.amount.raw)
 
     let reportingTotalRaw: bigint
     if (valuation.reportingAsset === reportingAsset) {
@@ -170,7 +142,8 @@ export function computeLineReportingAmounts(
       )
     }
 
-    const shares = distributeReporting(lineSizes, movementTotal, reportingTotalRaw)
+    // Each side is split on its own, so the converted lines still balance.
+    const shares = balancedShares(lines, (_line, total) => proportion(total, reportingTotalRaw, movementTotal))
     return lines.map((line, i) => ({
       raw: shares[i]!,
       decimals: reportingDecimals,
@@ -181,31 +154,34 @@ export function computeLineReportingAmounts(
   }
 
   // No stored valuation — use manual prices or identity.
-  const result: LineReportingAmount[] = []
   for (const line of lines) {
     const a = line.amount.asset
-    if (a === reportingAsset) {
-      const diff = reportingDecimals - line.amount.decimals
-      const raw = diff >= 0
-        ? line.amount.raw * 10n ** BigInt(diff)
-        : line.amount.raw / 10n ** BigInt(-diff)
-      result.push({ raw, decimals: reportingDecimals, asset: reportingAsset, originalStr: line.amount.toString(), originalAsset: a })
-    } else {
-      const mp = manualPriceMap.get(a)
-      if (mp === undefined) {
-        const context = entry.movementId !== null
-          ? `movement ${entry.movementId}`
-          : `entry ${entry.id} (no movement)`
-        throw new Error(
-          `No reporting price for asset ${a} on ${context}; ` +
-            `pass --price ${a}=<decimal> or run valueMovements() first.`,
-        )
-      }
-      const raw = convertLineRaw(line.amount.raw, line.amount.decimals, mp.n, mp.d, reportingDecimals)
-      result.push({ raw, decimals: reportingDecimals, asset: reportingAsset, originalStr: line.amount.toString(), originalAsset: a })
+    if (a !== reportingAsset && !manualPriceMap.has(a)) {
+      const context = entry.movementId !== null
+        ? `movement ${entry.movementId}`
+        : `entry ${entry.id} (no movement)`
+      throw new Error(
+        `No reporting price for asset ${a} on ${context}; ` +
+          `pass --price ${a}=<decimal> or run valueMovements() first.`,
+      )
     }
   }
-  return result
+  // Each side of each asset is converted as a whole, so the entry balances.
+  const shares = balancedShares(lines, (line, total) => {
+    if (line.amount.asset === reportingAsset) {
+      const diff = reportingDecimals - line.amount.decimals
+      return diff >= 0 ? total * 10n ** BigInt(diff) : total / 10n ** BigInt(-diff)
+    }
+    const mp = manualPriceMap.get(line.amount.asset)!
+    return convertLineRaw(total, line.amount.decimals, mp.n, mp.d, reportingDecimals)
+  })
+  return lines.map((line, i) => ({
+    raw: shares[i]!,
+    decimals: reportingDecimals,
+    asset: reportingAsset,
+    originalStr: line.amount.toString(),
+    originalAsset: line.amount.asset,
+  }))
 }
 
 /**

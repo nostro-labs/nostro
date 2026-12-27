@@ -247,8 +247,23 @@ at 0.10 USDC each the entry becomes:
 | receivable | Cr 25.0000000 | Cr 2.50 |
 | customer_credit | Cr 5.0000000 | Cr 0.50 |
 
-Each entry is rounded independently to `--decimals` places (default 2) using largest-remainder
-distribution, so debits equal credits in the reporting currency without a rounding account.
+Each entry is converted on its own, to two decimal places unless `reportingDecimals` says otherwise
+in the library, and still balances without a rounding account. The rule, the same in the CSV,
+QuickBooks and Xero forms:
+
+- Lines are converted in groups that balance in their own asset: one entity's lines of one asset
+  when they balance on their own, otherwise all of the entry's lines of that asset.
+- Each side of a group is converted as a whole. The side's total is converted once: its share of
+  the movement's valuation (cut to the reporting decimals), rounded half up; or its amount at the
+  `--price`, rounded half up; or, for lines already in the reporting asset, its amount cut to the
+  reporting decimals. That total is then split over the side's lines in proportion to their
+  amounts by largest remainder: each line gets the whole cents of its exact share, and the cents
+  left over go one each to the lines with the largest fractions, the earlier line first on a tie.
+
+A group's debits equal its credits, so both sides convert to the same total: debits equal credits
+in every converted entry, and an entity's balanced lines balance on their own. A manual entry of
+Dr 1.05 XLM against Cr 0.525 and Cr 0.525, at `--price native=0.10`, becomes Dr 0.11, Cr 0.06 and
+Cr 0.05. The `value` column is split by the same rule, at the valuation's own decimals.
 
 **Gains.** Cash leaves at the price of the day it left. The difference between that price and the
 price it arrived at is a gain or loss that accumulates in the cash account; it is not separately
