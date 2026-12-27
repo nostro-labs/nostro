@@ -118,6 +118,17 @@ describe('claimableOrigin', () => {
     })
   })
 
+  it.each(['hash', 'return'] as const)('keeps a %s memo, as hex like a movement\'s', async (memoType) => {
+    const hex = 'c0ffee'.repeat(10) + 'beef'
+    const create = op(3, {
+      type: 'create_claimable_balance',
+      sponsor: PAYER,
+      transaction: { hash: 'f'.repeat(64), ledger: 123, memo_type: memoType, memo: Buffer.from(hex, 'hex').toString('base64') },
+    })
+    const { client } = horizon(() => ({ body: collection([create]) }))
+    expect((await claimableOrigin(client, BALANCE_ID))!.memo).toEqual({ type: memoType, value: hex })
+  })
+
   it('records no memo, hash or ledger when the transaction is not joined or has no memo', async () => {
     const lone = { id: '6', paging_token: 'pt-6', type: 'create_claimable_balance' }
     const { client } = horizon(() => ({ body: collection([lone]) }))

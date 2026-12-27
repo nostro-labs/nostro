@@ -17,6 +17,7 @@ import type { HorizonClient } from './client.js'
 import { HorizonError } from './client.js'
 import type { HorizonOperation, HorizonTransaction } from './records.js'
 import type { HorizonClaimant } from './predicates.js'
+import { base64ToHex } from './normalize.js'
 
 /** `GET /claimable_balances`. */
 export interface HorizonClaimableBalance {
@@ -68,6 +69,7 @@ export function parseClaimable(record: HorizonClaimableBalance): ParsedClaimable
   }
 }
 
+/** The creator's memo, read the way a movement's memo is (`normalize.ts`). */
 function memoOf(tx: HorizonTransaction | undefined): Memo | null {
   if (tx === undefined) return null
   switch (tx.memo_type) {
@@ -75,6 +77,9 @@ function memoOf(tx: HorizonTransaction | undefined): Memo | null {
       return { type: 'text', value: tx.memo ?? '' }
     case 'id':
       return { type: 'id', value: BigInt(tx.memo ?? '0') }
+    case 'hash':
+    case 'return':
+      return { type: tx.memo_type, value: base64ToHex(tx.memo ?? '') }
     default:
       return null
   }
