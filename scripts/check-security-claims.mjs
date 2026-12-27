@@ -19,11 +19,11 @@ const authSrc = read('packages/server/src/auth.ts')
 const serverSrc = read('packages/server/src/server.ts')
 
 // A proof's test name may itself contain parentheses, so the proof runs to the
-// last "):" on the line. Every claim line must parse: one that does not would
+// first "): " (a closing parenthesis, a colon and a space) on the line. Every claim line must parse: one that does not would
 // otherwise be skipped without a word.
 const claimLines = security.split('\n').filter((line) => /^- `SEC-/.test(line))
 const claims = claimLines.map((line) => {
-  const m = /^- `(SEC-[A-Z]+-\d+)` \((.+)\):[^)]*$/.exec(line)
+  const m = /^- `(SEC-[A-Z]+-\d+)` \((.+?)\): /.exec(line)
   if (!m) fail(`cannot read the proof of: ${line}`)
   return { id: m[1], proof: m[2] }
 })
@@ -47,12 +47,18 @@ for (const claim of claims) {
   if (!testSrc.includes(`describe('${describeName}'`) && !testSrc.includes(`describe("${describeName}"`)) {
     fail(`claim ${claim.id} references missing describe "${describeName}" in ${file}`)
   }
-  if (!testSrc.includes(`it('${testName}'`) && !testSrc.includes(`it("${testName}"`) && !testSrc.includes(`it(\`${testName}\``)) {
+  // A parameterised test names its case with %s: it.each([...])('... (%s)', ...).
+  const template = testName.replace(/\(([^()]+)\)$/, '(%s)')
+  const named = (name) => [`it('${name}'`, `it("${name}"`, `it(\`${name}\``].some((s) => testSrc.includes(s))
+  const parameterised = template !== testName && testSrc.includes('it.each(') && testSrc.includes(`('${template}'`)
+  if (!named(testName) && !parameterised) {
     fail(`claim ${claim.id} references missing test "${testName}" in ${file}`)
   }
   // vitest exits 0 when -t matches nothing, so count the tests that passed.
-  const run = spawnSync('pnpm', ['exec', 'vitest', 'run', file, '-t', escapeRegExp(`${describeName} ${testName}`), '--reporter=json'], {
-    cwd: root,
+  // Run from the test's own package, as `pnpm test` does, so its dev dependencies resolve.
+  const pkg = /^(packages|tools)\/[^/]+\//.exec(file)?.[0] ?? ''
+  const run = spawnSync('pnpm', ['exec', 'vitest', 'run', file.slice(pkg.length), '-t', escapeRegExp(`${describeName} ${testName}`), '--reporter=json'], {
+    cwd: resolve(root, pkg),
     stdio: 'pipe',
     encoding: 'utf8',
   })
