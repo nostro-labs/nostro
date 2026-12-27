@@ -335,7 +335,7 @@ if (pool === undefined) {
     })
 
     it('appends API write audit rows in order, started and finished alike', async () => {
-      // listApiWrites is not exercised here: on PostgreSQL it binds an unused parameter (see the report).
+      // listApiWrites itself is covered by the shared "API write audit" conformance test.
       const T = 'q-api-writes'
       const write = (over: Partial<Parameters<StoreTx['insertApiWrite']>[0]>) => (tx: StoreTx) =>
         tx.insertApiWrite({
