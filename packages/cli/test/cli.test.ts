@@ -412,7 +412,7 @@ describe('nostro sync', () => {
     const cwd = await migrated()
     for (const [argv, message] of [
       [[], 'Name at least one account'],
-      [['--account', 'GABC'], '"GABC" is not a G... account id or a C... contract address.'],
+      [['--account', 'GABC'], '"GABC" is not a G... account id.'],
       [['--account', A, '--network', 'Main Net'], '--network must be a lowercase label'],
       [['--account', A, '--horizon', 'ftp://h.example'], '--horizon must be an http(s) URL'],
       [['--account', A, '--horizon', 'not a url'], '--horizon must be a URL'],

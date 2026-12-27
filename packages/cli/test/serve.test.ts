@@ -49,6 +49,9 @@ describe('nostro serve', () => {
     const cwd = await migrated()
     const h = new FakeHorizon()
     h.payment(10, B, A, '25', { memo: 'INV-1042' })
+    // serve also checks the watched wallet; an account Horizon does not know would
+    // open a WALLET_PROBLEM ("closed or merged away") and add its own event.
+    h.accounts.set(A, { id: A, last_modified_ledger: 10, balances: [{ balance: '25.0000000', asset_type: 'native' }] })
     await nostro(cwd, ['expect', 'INV-1042', '--account', A, '--amount', '25', '--tenant', 'acme'])
     const secret = 'w'.repeat(64)
     const received: { headers: Record<string, string>; body: string }[] = []
