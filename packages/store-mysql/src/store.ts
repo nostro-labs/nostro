@@ -3123,14 +3123,17 @@ export class MysqlStore extends MysqlReader implements MigratableStore, Loadable
     // Values are escaped client-side with backslashes, which a server running with
     // NO_BACKSLASH_ESCAPES would read as plain characters. Commands run in order on a
     // connection, so this runs before any query of ours.
-    pool.on('connection', (connection) => {
-      // mysql2 passes the callback-style connection here, whatever the promise typings say.
-      const raw = connection as unknown as CallbackConnection
-      // A connection that kept the mode must not be used.
-      raw.query(SESSION_SQL_MODE, (err) => {
-        if (err !== null) raw.destroy()
+    // A pool-like object without events (a wrapper or a test double) is used as given.
+    if (typeof pool.on === 'function') {
+      pool.on('connection', (connection) => {
+        // mysql2 passes the callback-style connection here, whatever the promise typings say.
+        const raw = connection as unknown as CallbackConnection
+        // A connection that kept the mode must not be used.
+        raw.query(SESSION_SQL_MODE, (err) => {
+          if (err !== null) raw.destroy()
+        })
       })
-    })
+    }
     super(
       schema,
       async (sql, params) => {

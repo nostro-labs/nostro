@@ -40,8 +40,9 @@ await store.migrate() // creates the database and applies pending migrations; sa
 Pass `pool` instead of `connectionString` to share a pool you manage; the store will not end it.
 
 Each new connection of the pool has `NO_BACKSLASH_ESCAPES` removed from its session `sql_mode`, since
-mysql2 escapes values with backslashes; every other mode is kept. A pool you pass in gets the same
-treatment for connections it opens afterwards, so pass it before it has opened any.
+mysql2 escapes values with backslashes; every other mode is kept. A mysql2 pool you pass in gets the
+same treatment for connections it opens afterwards, so pass it before it has opened any; an object
+without pool events is used as given.
 
 ## Privileges and settings
 
