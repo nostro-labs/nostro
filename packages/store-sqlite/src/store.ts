@@ -1201,6 +1201,7 @@ w.tenant('tenant_id', query.tenantId)
     const desc = q.order === 'desc'
     const w = new Where()
       .tenant('tenant_id', q.tenantId)
+      .add('id = ?', q.entryId)
       .add('movement_id = ?', q.movementId)
       .add('expectation_id = ?', q.expectationId)
       .add('reverses_entry_id = ?', q.reversesEntryId)

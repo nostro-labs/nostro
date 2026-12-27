@@ -7,7 +7,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { JournalQuery, Movement, NewJournalEntry, NewJournalLine, NewMovement, Store } from '@nostro-labs/nostro'
-import { DEFAULT_CHART, agingReport, balanceSheet, costBasis, intercompanyReport, trialBalance, valueMovements, MapPriceSource, NATIVE, cursorAfterLedger, openAccount, reconcile, postManualEntry, Money, NotFoundError, ValidationError, asset, closePeriod, doctor, postMovement, reopenPeriod, checkPeriod } from '@nostro-labs/nostro'
+import { DEFAULT_CHART, agingReport, balanceSheet, costBasis, intercompanyReport, trialBalance, valueMovements, MapPriceSource, NATIVE, cursorAfterLedger, openAccount, reconcile, postManualEntry, reverseManualEntry, Money, NotFoundError, ValidationError, asset, closePeriod, doctor, postMovement, reopenPeriod, checkPeriod } from '@nostro-labs/nostro'
 import type { ConformanceOptions } from './contract.js'
 import { assertContractVersion } from './contract.js'
 
@@ -859,6 +859,46 @@ export function describeJournalConformance(
       expect(e.postingNo).toBeNull()
       const list = await store.listJournalEntries({ tenantId: T })
       expect(list.some((entry) => entry.id === e.id && entry.kind === 'manual')).toBe(true)
+    })
+
+    it('finds one entry by entryId, and reverses the entry it names', async () => {
+      // The tenant's first entry is a movement's, so a store that drops entryId answers with it.
+      const m = await movement()
+      const initial = await post(entry(m))
+      const writeOffLines = (amount: Money, side: 'debit' | 'credit' = 'debit'): NewJournalLine[] => [
+        { account: 'expenses:write-off', role: 'uncategorized_expense', side, amount },
+        { account: 'assets:suspense', role: 'other', side: side === 'debit' ? 'credit' : 'debit', amount },
+      ]
+      const writeOff = (amount: Money, tenantId = T) =>
+        postManualEntry({ store, tenantId, description: `Write off ${amount.toString()}`, reason: 'test', lines: writeOffLines(amount) })
+      const a = await writeOff(usdc('1'))
+      const b = await writeOff(usdc('2'))
+      const elsewhere = await writeOff(usdc('3'), T2)
+
+      const ids = async (q: Omit<JournalQuery, 'tenantId'>) => (await store.listJournalEntries({ tenantId: T, ...q })).map((e) => e.id)
+      expect(await ids({ entryId: b.id })).toEqual([b.id])
+      expect(await ids({ entryId: initial.id })).toEqual([initial.id])
+      expect(await ids({ entryId: b.id, movementId: m.id })).toEqual([])
+      expect(await ids({ entryId: b.id, afterSeq: b.seq })).toEqual([])
+      expect(await ids({ entryId: elsewhere.id })).toEqual([])
+      expect(await ids({ entryId: 'no-such-entry' })).toEqual([])
+
+      const reversal = await reverseManualEntry({ store, tenantId: T, entryId: b.id, reason: 'posted twice' })
+      expect(reversal.reversesEntryId).toBe(b.id)
+      expect(reversal.lines.map((l) => [l.account, l.side, l.amount.toString()])).toEqual([
+        ['expenses:write-off', 'credit', '2.0000000'],
+        ['assets:suspense', 'debit', '2.0000000'],
+      ])
+
+      // postJournalEntry's own reversal check reads the entry being reversed, not the tenant's first.
+      const reverse = (target: string, amount: Money) =>
+        store.transaction((tx) =>
+          tx.postJournalEntry({ tenantId: T, kind: 'manual', reversesEntryId: target, description: 'Reversal', lines: writeOffLines(amount, 'credit') }),
+        )
+      await expect(reverse(b.id, usdc('2'))).rejects.toMatchObject(constraint('journal_already_reversed'))
+      await expect(reverse(elsewhere.id, usdc('3'))).rejects.toBeInstanceOf(NotFoundError)
+      await expect(reverse(initial.id, usdc('10'))).rejects.toBeInstanceOf(ValidationError)
+      await expect(reverse(a.id, usdc('1'))).resolves.toMatchObject({ reversesEntryId: a.id })
     })
 
     it('inserts and lists movement valuations', async () => {

@@ -813,6 +813,7 @@ class MysqlReader implements StoreReader {
     const desc = q.order === 'desc'
     const w = new Where()
       .tenant('tenant_id', q.tenantId)
+      .add((p) => `id = ${p}`, q.entryId)
       .add((p) => `movement_id = ${p}`, q.movementId)
       .add((p) => `expectation_id = ${p}`, q.expectationId)
       .add((p) => `reverses_entry_id = ${p}`, q.reversesEntryId)
