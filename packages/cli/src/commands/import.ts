@@ -82,6 +82,8 @@ function asRecorded(e: NewExpectation | Expectation): Expectation {
   return {
     ...e,
     direction: e.direction ?? 'credit',
+    // A file row never asks for a fingerprint; recorded, it has none.
+    fingerprintSuffix: typeof e.fingerprintSuffix === 'bigint' ? e.fingerprintSuffix : null,
     muxedId: e.muxedId ?? null,
     memo: e.memo ?? null,
     payers: e.payers ?? [],

@@ -87,6 +87,19 @@ describe('nostro import into a local database', () => {
     expect(JSON.parse((await nostro(cwd, ['expectations', '--json'])).stdout)).toEqual([])
   })
 
+  it('skips a row repeated in the same file with the same fields, however many columns it fills', async () => {
+    const cwd = await migrated()
+    const rows = [
+      `R-3,${A},5,,,,,,,`,
+      `R-4,${A},6,debit,42,hello,${B},2026-02-01,2026-03-01,v`,
+    ]
+    const csv = `${HEADER}\n${rows[0]}\n${rows[0]}\n${rows[1]}\n${rows[1]}\n`
+    const run = await nostro(cwd, ['import', file(cwd, 'same.csv', csv), '--json'])
+    expect(run.code, run.stdout).toBe(0)
+    expect(JSON.parse(run.stdout)).toMatchObject({ created: 2, skipped: 2, conflicts: [], refused: [] })
+    expect((JSON.parse((await nostro(cwd, ['expectations', '--json'])).stdout) as { reference: string }[]).map((e) => e.reference).sort()).toEqual(['R-3', 'R-4'])
+  })
+
   it('prints a dry run, an empty file, and only the first ten problems', async () => {
     const cwd = await migrated()
     expect(await nostro(cwd, ['import', file(cwd, 'ok.csv', `${HEADER}\nD-1,${A},5,,,,,,,\n`), '--dry-run'])).toMatchObject({
