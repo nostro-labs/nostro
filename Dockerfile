@@ -7,7 +7,7 @@
 # Both stages use the same base image, so better-sqlite3's native module is
 # built for the Node it runs on.
 
-FROM node:22.19.0-bookworm-slim AS build
+FROM node:22.24.0-bookworm-slim AS build
 # Allow better-sqlite3 to compile when a prebuilt binary is unavailable.
 RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ \
     && rm -rf /var/lib/apt/lists/*
@@ -21,7 +21,7 @@ RUN pnpm -r build
 # Only @nostro-labs/cli and its production dependencies, workspace packages included.
 RUN pnpm --filter @nostro-labs/cli deploy --prod --legacy /out
 
-FROM node:22.19.0-bookworm-slim
+FROM node:22.24.0-bookworm-slim
 ENV NODE_ENV=production \
     NOSTRO_DB=/data/nostro.db \
     NOSTRO_HOST=0.0.0.0 \
