@@ -23,17 +23,13 @@ import {
   PrecisionError,
   UnregisteredTokenError,
   ValidationError,
-  allocationJson,
   contractAsset,
   decideException,
   decideExceptions,
-  exceptionJson,
   isContractAsset,
   isValidContractAddress,
   journalCsvRows,
-  journalEntryJson,
   movementDetail,
-  movementJson,
   parseAsset,
   resolveAssetForAmount,
   sumAmounts,
@@ -352,15 +348,9 @@ class LocalBackend implements Backend {
   async getMovement(tenantId: string, id: string): Promise<MovementDetailResult | null> {
     const movement = await this.store.getMovement(tenantId, id)
     if (movement === null) return null
-    const detail = await movementDetail({ store: this.store, tenantId, movement }) as any
-    return {
-      ...detail,
-      movement: movementJson(detail.movement),
-      allocations: (detail.allocations ?? []).map((a: any) => allocationJson(a)),
-      exceptions: (detail.exceptions ?? []).map((x: any) => exceptionJson(x)),
-      refunds: (detail.refunds ?? []).map((m: any) => movementJson(m)),
-      journal: (detail.journal ?? []).map((e: any) => journalEntryJson(e)),
-    } as unknown as MovementDetailResult
+    // movementDetail already returns the wire format of GET /v1/movements/:id;
+    // converting it again would call model methods on JSON strings.
+    return await movementDetail({ store: this.store, tenantId, movement }) as unknown as MovementDetailResult
   }
 
   async listSourceRecords(tenantId: string, movementId: string): Promise<readonly unknown[]> {
