@@ -173,6 +173,13 @@ export function describeDumpLoadConformance(
             kind: 'transfer', amount: Money.parse('3', NATIVE), counterparty: PAYER, memo: { type: 'return', value: '3'.repeat(64) },
             ledger: 103, txHash: '4'.repeat(64), occurredAt: new Date('2026-10-02T12:00:00Z'),
           },
+          {
+            // The claim of a claimable balance, with who created it and the memo they wrote (#179).
+            tenantId: T, network: 'testnet', source: 'horizon', externalId: 'claim-1', account: ACCOUNT, direction: 'credit',
+            kind: 'transfer', amount: Money.parse('2', NATIVE), counterparty: PAYER, ledger: 104, txHash: '6'.repeat(64),
+            occurredAt: new Date('2026-10-02T13:00:00Z'),
+            origin: { balanceId: CLAIMED_BALANCE, creator: PAYER, memo: { type: 'id', value: 42n }, txHash: '7'.repeat(64), ledger: 98 },
+          },
         ])
       })
       // Someone else's books in the same store must neither leak into the dump nor block the load.
@@ -290,6 +297,14 @@ export function describeDumpLoadConformance(
       const [paidSrc] = await src.listMovements({ tenantId: T, limit: 1 })
       expect(await dst.listMovementSourceRecords(T, paidSrc!.id)).toEqual(await src.listMovementSourceRecords(T, paidSrc!.id))
       expect(await dst.exportGetMark(T, 'ledger.csv')).toBe(String((await dst.listJournalEntries({ tenantId: T })).at(-1)!.seq))
+
+      // A claim keeps its origin, so the claimed balance still leads to the movement that settled it.
+      const claim = (await src.listMovements({ tenantId: T })).find((m) => m.origin !== null)
+      expect(claim?.origin).toEqual({
+        balanceId: CLAIMED_BALANCE, creator: PAYER, memo: { type: 'id', value: 42n }, txHash: '7'.repeat(64), ledger: 98,
+      })
+      expect((await dst.getMovement(T, claim!.id))?.origin).toEqual(claim!.origin)
+      expect((await dst.findMovementByOriginBalance(T, 'testnet', CLAIMED_BALANCE))?.id).toBe(claim!.id)
 
       // Discovery, wallet limits, waiting balances and second-Horizon answers come back as they were.
       const rules = await src.listDiscoveryRules(T)
