@@ -549,10 +549,10 @@ class PgReader implements StoreReader {
       .add((p) => `c.movement_id = ANY(${p}::text[])`, q.movementIds === undefined ? undefined : [...q.movementIds])
       .add((p) => `c.status = ANY(${p})`, q.status === undefined ? undefined : [...q.status])
       .add((p) => `c.first_attempt_at < ${p}`, q.firstAttemptBefore)
-    const join = q.network === undefined ? '' : ` JOIN ${this.s}.movements m ON m.id = c.movement_id AND m.network = $${w.params.length + 1}`
-    const params = q.network === undefined ? [...w.params] : [...w.params, q.network]
+      .add((p) => `m.network = ${p}`, q.network)
+    const join = q.network === undefined ? '' : ` JOIN ${this.s}.movements m ON m.id = c.movement_id`
     const sql = `SELECT c.* FROM ${this.s}.movement_confirmations c${join}${w} ORDER BY c.first_attempt_at, c.movement_id${w.limit(q.limit)}`
-    return (await this.run<MovementConfirmationRow>(sql, params)).map(toMovementConfirmation)
+    return (await this.run<MovementConfirmationRow>(sql, w.params)).map(toMovementConfirmation)
   }
 
   async getExpectation(tenantId: string, id: string): Promise<Expectation | null> {

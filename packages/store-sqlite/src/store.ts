@@ -915,11 +915,11 @@ class SqliteReader implements StoreReader {
       .in('c.movement_id', q.movementIds)
       .in('c.status', q.status)
       .add('c.first_attempt_at < ?', q.firstAttemptBefore === undefined ? undefined : q.firstAttemptBefore.getTime())
-    const network = q.network === undefined ? '' : ' JOIN movements m ON m.id = c.movement_id AND m.network = ?'
-    const params = q.network === undefined ? [...w.params] : [q.network, ...w.params]
+      .add('m.network = ?', q.network)
+    const network = q.network === undefined ? '' : ' JOIN movements m ON m.id = c.movement_id'
     return this.all(
       `SELECT c.* FROM movement_confirmations c${network}${w} ORDER BY c.first_attempt_at, c.movement_id${w.limit(q.limit)}`,
-      params,
+      w.params,
     ).map(toMovementConfirmation)
   }
 

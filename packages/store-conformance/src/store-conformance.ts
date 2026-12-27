@@ -2939,6 +2939,32 @@ export function describeStoreConformance(
         expect(c2.status).toBe('confirmed')
         expect(await store.getMovementConfirmation(T2, m.id)).toBeNull()
       })
+
+      it('lists movement confirmations by first attempt, filtered and limited', async () => {
+        const first = await record()
+        const second = await record({ network: 'pubnet' })
+        const third = await record()
+        const at = (minute: number) => new Date(Date.UTC(2026, 9, 1, 12, minute))
+        const confirm = (id: string, status: 'confirmed' | 'absent' | 'unavailable', minute: number) =>
+          store.transaction((tx) =>
+            tx.recordMovementConfirmation({ tenantId: T, movementId: id, status, horizon: 'horizon.test', checkedAt: at(minute) }),
+          )
+        await confirm(third.id, 'confirmed', 3)
+        await confirm(first.id, 'unavailable', 1)
+        await confirm(second.id, 'absent', 2)
+        const listed = async (q: Omit<Parameters<Store['listMovementConfirmations']>[0], 'tenantId'>) =>
+          (await store.listMovementConfirmations({ tenantId: T, ...q })).map((c) => c.movementId)
+        expect(await listed({})).toEqual([first.id, second.id, third.id])
+        expect(await listed({ limit: 2 })).toEqual([first.id, second.id])
+        expect(await listed({ network: 'testnet' })).toEqual([first.id, third.id])
+        expect(await listed({ network: 'testnet', limit: 1 })).toEqual([first.id])
+        expect(await listed({ network: 'pubnet', limit: 5 })).toEqual([second.id])
+        expect(await listed({ status: ['confirmed', 'absent'], limit: 1 })).toEqual([second.id])
+        expect(
+          await listed({ network: 'testnet', status: ['confirmed'], firstAttemptBefore: at(4), movementIds: [first.id, third.id], limit: 1 }),
+        ).toEqual([third.id])
+        expect(await store.listMovementConfirmations({ tenantId: T2, limit: 1 })).toEqual([])
+      })
     })
 
     it('reports errors with stable, typed codes', () => {
