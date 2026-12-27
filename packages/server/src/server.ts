@@ -740,6 +740,11 @@ export function createServer(options: ServerOptions): FastifyInstance {
         if (options.roundRunner === undefined) {
           throw new HttpProblem(501, 'not_supported', 'Manual rounds are not supported in this server configuration (serve hook not configured).')
         }
+        // A round may only sync an account this tenant already watches: otherwise any key could pull
+        // an arbitrary account's history into its books.
+        if (body.account !== undefined && !(await store.listWatchedAccounts(tenantId)).some((w) => w.account === body.account)) {
+          throw new HttpProblem(404, 'not_found', `Account ${body.account} is not watched; add it with POST /v1/accounts first.`)
+        }
         const { id, round } = await options.roundRunner.triggerRound(tenantId, body.account)
         return reply.code(202).header('location', `/v1/rounds/${id}`).send(round)
       })
@@ -2287,6 +2292,7 @@ export function createServer(options: ServerOptions): FastifyInstance {
           to?: string
           entityId?: string
           account?: string
+          network?: string
           asset?: string
           currency?: string
           ledger?: string
@@ -2313,7 +2319,7 @@ export function createServer(options: ServerOptions): FastifyInstance {
               const statement = await walletStatement({
                 store,
                 tenantId,
-                network: 'testnet',
+                ...(b.network === undefined ? {} : { network: b.network }),
                 account: b.account,
                 asset,
                 ...(b.currency === undefined ? {} : { currencyCode: b.currency }),
@@ -2327,7 +2333,10 @@ export function createServer(options: ServerOptions): FastifyInstance {
                 .header('content-disposition', 'attachment; filename="statement.ofx"')
                 .send(ofx)
             } catch (err) {
-              if (err instanceof Error) throw new HttpProblem(422, 'invalid_export', err.message)
+              // Only input problems are the caller's to read; anything else is a 500 that says nothing.
+              if (err instanceof ValidationError || err instanceof PrecisionError || err instanceof InvalidAssetError) {
+                throw new HttpProblem(422, 'invalid_export', err.message)
+              }
               throw err
             }
           }

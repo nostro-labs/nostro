@@ -1262,6 +1262,7 @@ export const exportBody = {
     to: { type: 'string', format: 'date-time' },
     entityId: { type: 'string', minLength: 1, maxLength: 100 },
     account: { type: 'string', pattern: ACCOUNT },
+    network: { type: 'string', minLength: 1, maxLength: 64, description: 'ofx only: the network of the wallet; all networks when left out.' },
     asset: { type: 'string', minLength: 1, maxLength: 200 },
     currency: { type: 'string', minLength: 1, maxLength: 16 },
     ledger: { type: 'string', minLength: 1, maxLength: 200 },
