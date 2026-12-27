@@ -296,6 +296,9 @@ async function periodCheck(tx: CheckStore, tenantId: string, through: Date): Pro
   }
 
   // --- Money in unapplied and unexplained accounts (warning) --------------
+  // Each is a balance on its normal side: unapplied receipts are credited when
+  // money arrives and debited when it is applied; suspense (unexplained) is
+  // debited when money leaves and credited when it is explained.
   const until = new Date(through.getTime() + 1)
   const openMoney = new Map<string, PeriodCheckOpenMoney & { raw: bigint; decimals: number }>()
   let moneyAfter: number | undefined
@@ -309,12 +312,14 @@ async function periodCheck(tx: CheckStore, tenantId: string, through: Date): Pro
     for (const entry of page) {
       for (const line of entry.lines) {
         if (line.role !== 'unapplied' && line.role !== 'unexplained') continue
+        const normal = line.role === 'unapplied' ? 'credit' : 'debit'
+        const raw = line.side === normal ? line.amount.raw : -line.amount.raw
         const key = `${line.role}\u0000${line.amount.asset}`
         const prior = openMoney.get(key)
         if (prior === undefined) {
-          openMoney.set(key, { role: line.role, asset: line.amount.asset, amount: '', raw: line.amount.raw, decimals: line.amount.decimals })
+          openMoney.set(key, { role: line.role, asset: line.amount.asset, amount: '', raw, decimals: line.amount.decimals })
         } else {
-          openMoney.set(key, { ...prior, raw: prior.raw + line.amount.raw })
+          openMoney.set(key, { ...prior, raw: prior.raw + raw })
         }
       }
     }
@@ -322,6 +327,7 @@ async function periodCheck(tx: CheckStore, tenantId: string, through: Date): Pro
     moneyAfter = page[page.length - 1]!.seq
   }
   const openMoneyList = [...openMoney.values()]
+    .filter(({ raw }) => raw !== 0n)
     .map(({ role, asset, raw, decimals }) => ({ role, asset, amount: decimalString(raw, decimals) }))
     .sort((a, b) => (a.asset < b.asset ? -1 : a.asset > b.asset ? 1 : a.role < b.role ? -1 : 1))
 
@@ -350,8 +356,9 @@ async function coversMovement(tx: CheckStore, tenantId: string, movementId: stri
 
 /** Exact decimal text for a raw amount at a scale, without floats. */
 function decimalString(raw: bigint, decimals: number): string {
-  const digits = raw.toString().padStart(decimals + 1, '0')
+  const sign = raw < 0n ? '-' : ''
+  const digits = (raw < 0n ? -raw : raw).toString().padStart(decimals + 1, '0')
   const whole = digits.slice(0, digits.length - decimals)
   const fraction = digits.slice(digits.length - decimals)
-  return decimals === 0 ? whole : `${whole}.${fraction}`
+  return sign + (decimals === 0 ? whole : `${whole}.${fraction}`)
 }

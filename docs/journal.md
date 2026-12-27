@@ -965,7 +965,9 @@ nostro period list                            # every close and reopen, oldest f
 | Decided movements unposted | money the movements hold that no journal entry carries |
 
 Money left in `unapplied` and `unexplained` accounts is printed as a warning only, because a
-business may legitimately leave it open; it never blocks a close on its own. `check` exits 1 when
+business may legitimately leave it open; it never blocks a close on its own. It is each account's
+balance at the close (credits less debits for unapplied receipts, debits less credits for suspense),
+so a receipt applied or a payment explained before the close no longer counts. `check` exits 1 when
 there is a blocker.
 
 A close runs the same check in the same transaction, under the period lock, so nothing can slip

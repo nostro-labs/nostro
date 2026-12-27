@@ -11,11 +11,13 @@ import {
   Money,
   NATIVE,
   ValidationError,
+  applyMovement,
   asset,
   blockerCounts,
   blockerMessage,
   checkPeriod,
   closePeriod,
+  ignoreMovement,
   postJournal,
   reconcile,
   reopenPeriod,
@@ -221,6 +223,31 @@ describe('checkPeriod', () => {
       { role: 'unexplained', asset: NATIVE, amount: '1.0000000' },
     ].sort((a, b) => (a.asset < b.asset ? -1 : a.asset > b.asset ? 1 : a.role < b.role ? -1 : 1))
     expect(report.openMoney).toEqual(expected)
+  })
+
+  it('nets open money by side, so money applied or explained later is no longer open', async () => {
+    const { store, setClock } = books()
+    const { inserted } = await store.transaction((tx) => tx.insertMovements([
+      movement({ amount: usdc('7'), occurredAt: day(5) }),
+      movement({ amount: usdc('5'), occurredAt: day(5) }),
+      movement({ direction: 'debit', amount: usdc('4'), counterparty: OUTSIDE, occurredAt: day(6) }),
+      movement({ direction: 'debit', amount: Money.parse('1', NATIVE), counterparty: OUTSIDE, occurredAt: day(7) }),
+    ]))
+    await reconcile({ store, tenantId: T })
+    const invoice = await store.transaction((tx) => tx.insertExpectation({ tenantId: T, reference: 'INV-3', account: A, amount: usdc('7') }))
+
+    // Later, inside the period, a person applies the 7 and explains the 4.
+    setClock(day(10))
+    await applyMovement({ store, tenantId: T, movementId: inserted[0]!.id, allocations: [{ expectationId: invoice.id }], note: 'paid INV-3' })
+    await ignoreMovement({ store, tenantId: T, movementId: inserted[2]!.id, reason: 'bank charge' })
+    const unapplied = (await store.listJournalEntries({ tenantId: T })).flatMap((e) => e.lines.filter((l) => l.role === 'unapplied'))
+    expect(unapplied.map((l) => `${l.side} ${l.amount.toString()}`).sort()).toEqual(['credit 5.0000000', 'credit 7.0000000', 'debit 7.0000000'])
+
+    const report = await checkPeriod({ store, tenantId: T, through: THROUGH })
+    expect(report.openMoney).toEqual([
+      { role: 'unapplied', asset: USDC, amount: '5.0000000' },
+      { role: 'unexplained', asset: NATIVE, amount: '1.0000000' },
+    ])
   })
 
   it('reads every page of a long journal for posted movements and open money', async () => {
