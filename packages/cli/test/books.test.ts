@@ -261,7 +261,7 @@ describe('nostro report', () => {
     const tbJson = JSON.parse((await nostro(cwd, ['report', 'trial-balance', '--json'])).stdout)
     expect(tbJson).toMatchObject({
       balanced: true,
-      assetTotals: [{ asset: 'native', net: '0' }],
+      assetTotals: [{ asset: 'native', net: '0.0000000' }],
     })
     expect(
       JSON.parse((await nostro(cwd, ['report', 'trial-balance', '--as-of', '2026-01-01', '--json'])).stdout).lines,
@@ -275,7 +275,7 @@ describe('nostro report', () => {
     expect(bsJson).toMatchObject({
       asOf: null,
       balanced: true,
-      currentEarnings: [{ asset: 'native', amount: '-100' }],
+      currentEarnings: [{ asset: 'native', amount: '-0.0000100' }],
     })
   })
 
@@ -287,11 +287,11 @@ describe('nostro report', () => {
     expect(ledger.stdout).toMatch(/Network fee 0\.0000100 XLM +0\.0000100 +19\.9999900\n/)
     expect(ledger.stdout).toContain('Closing balance: 19.9999900\n')
     const ledgerJson = JSON.parse((await nostro(cwd, ['report', 'ledger', '--account', CASH, '--asset', 'native', '--json'])).stdout)
-    expect(ledgerJson.lines.map((l: { runningBalance: string }) => l.runningBalance)).toEqual(['250000000', '200000000', '199999900'])
+    expect(ledgerJson.lines.map((l: { runningBalance: string }) => l.runningBalance)).toEqual(['25.0000000', '20.0000000', '19.9999900'])
     const later = JSON.parse(
       (await nostro(cwd, ['report', 'ledger', '--account', CASH, '--asset', 'native', '--from', '2027-01-01', '--json'])).stdout,
     )
-    expect(later).toMatchObject({ openingBalance: '199999900', lines: [] })
+    expect(later).toMatchObject({ openingBalance: '19.9999900', lines: [] })
 
     const income = await nostro(cwd, ['report', 'income'])
     expect(income.stdout).toMatch(/=== EXPENSES ===\nexpenses:network-fees +XLM +0\.0000100\n/)
@@ -302,7 +302,7 @@ describe('nostro report', () => {
         account: 'expenses:network-fees',
         kind: 'expense',
         asset: 'native',
-        amount: '100',
+        amount: '0.0000100',
       },
     ])
   })
@@ -311,6 +311,67 @@ describe('nostro report', () => {
     const cwd = await books()
     expect(await nostro(cwd, ['report', 'nope'])).toMatchObject({ code: 2, stderr: expect.stringContaining('Unknown report type "nope"') })
     expect(await nostro(cwd, ['report', 'ledger'])).toMatchObject({ code: 2, stderr: expect.stringContaining('--account') })
+  })
+})
+
+describe('nostro report holdings', () => {
+  // Holdings CSV is RFC 4180, with CRLF line ends.
+  const HOLDING = `holding,,${A},native,19.9999900,0.0000000,0.25,4.9999975,,19.9999900,19.9999900,false,\r\n`
+
+  it('prints holdings with prices, flags unknown cost, and says why the total is incomplete', async () => {
+    const cwd = await books()
+    const text = await nostro(cwd, ['report', 'holdings', '--price', 'native=0.25', '--reporting-asset', 'USD'])
+    expect(text.code).toBe(0)
+    expect(text.stdout).toContain('\nHoldings (FIFO) → USD\n')
+    expect(text.stdout).toMatch(/GAAA\.\.\.AWHF +XLM +19\.9999900 +0\.0000000 +0\.25 +4\.9999975 +— +unknown cost 19\.9999900\n/)
+    expect(text.stdout).toMatch(/=== ASSET TOTALS ===\n.*\nXLM +19\.9999900 +0\.0000000 +0\.25 +4\.9999975 +—\n/)
+    expect(text.stdout).toContain('Cost: 0.0000000  Market value: 4.9999975  Unrealised gain: —\n')
+    expect(text.stdout).toContain(`Incomplete: unknown cost for 19.9999900 native in ${A}\n`)
+
+    const unpriced = await nostro(cwd, ['report', 'holdings', '--method', 'lifo'])
+    expect(unpriced.stdout).toContain('\nHoldings (LIFO) → USD\n')
+    expect(unpriced.stdout).toContain('Incomplete: no price for native; unknown cost')
+
+    const csv = await nostro(cwd, ['report', 'holdings', '--csv', '--price', 'native=0.25'])
+    expect(csv.stdout).toBe(
+      'row_type,entity,account,asset,quantity,cost,price,market_value,unrealised_gain,unknown_cost_units,lot_quantity,lot_mismatch,incomplete_reasons\r\n' +
+        HOLDING +
+        'asset_total,,,native,19.9999900,0.0000000,0.25,4.9999975,,19.9999900,19.9999900,false,\r\n' +
+        `grand_total,,,,,0.0000000,,4.9999975,,,,true,unknown cost for 19.9999900 native in ${A}\r\n`,
+    )
+
+    const asJson = JSON.parse((await nostro(cwd, ['report', 'holdings', '--json'])).stdout)
+    expect(asJson).toMatchObject({
+      asOf: null,
+      reportingAsset: 'USD',
+      method: 'fifo',
+      rows: [{ account: A, asset: 'native', quantity: '19.9999900', price: null, unknownCostUnits: '19.9999900', lotMismatch: false }],
+      grandTotal: { complete: false, incompleteReasons: ['no price for native', `unknown cost for 19.9999900 native in ${A}`] },
+    })
+  })
+
+  it('says when there are no holdings at a date', async () => {
+    const cwd = await books()
+    const run = await nostro(cwd, ['report', 'holdings', '--as-of', '2020-01-01', '--all'])
+    expect(run.stdout).toBe('\nHoldings as of 2020-01-01 (FIFO) → USD\n\nNo holdings.\n')
+  })
+
+  it('exits 2 on an unknown method or a malformed price', async () => {
+    const cwd = await books()
+    expect(await nostro(cwd, ['report', 'holdings', '--method', 'avg'])).toMatchObject({
+      code: 2,
+      stderr: expect.stringContaining('--method must be fifo or lifo, not "avg".'),
+    })
+    for (const [price, message] of [
+      ['bad', '--price: "bad" must be <asset>=<decimal>'],
+      ['native=-1', 'is not a non-negative decimal price'],
+      ['native=1,native=2', 'duplicate price for native'],
+      ['USD=1', 'the reporting asset USD is worth 1'],
+    ] as const) {
+      const run = await nostro(cwd, ['report', 'holdings', '--price', price])
+      expect(run.code, price).toBe(2)
+      expect(run.stderr, price).toContain(message)
+    }
   })
 })
 
@@ -324,7 +385,7 @@ describe('nostro chart move', () => {
     expect(JSON.parse((await nostro(cwd, [...argv, '--json'])).stdout)).toEqual({ moved: 0, assets: [] })
     expect((await nostro(cwd, argv)).stdout).toBe('Nothing to move: expenses:network-fees has a zero balance in every asset.\n')
     const income = JSON.parse((await nostro(cwd, ['report', 'income', '--json'])).stdout)
-    expect(income.lines.find((l: { account: string }) => l.account === 'expenses:fees')).toMatchObject({ amount: '100' })
+    expect(income.lines.find((l: { account: string }) => l.account === 'expenses:fees')).toMatchObject({ amount: '0.0000100' })
   })
 
   it('refuses a cash account, an unknown subcommand and missing codes', async () => {
@@ -336,7 +397,7 @@ describe('nostro chart move', () => {
     })
     expect(await nostro(cwd, ['chart', 'nope'])).toMatchObject({
       code: 2,
-      stderr: expect.stringContaining('Use "move"'),
+      stderr: expect.stringContaining('Use show, set, history or move.'),
     })
     expect(await nostro(cwd, ['chart', 'move', '--to', 'x'])).toMatchObject({
       code: 2,

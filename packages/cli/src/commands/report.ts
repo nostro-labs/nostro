@@ -34,6 +34,7 @@ import {
   parseAsset,
   journalCsvCell,
   journalCsvRow,
+  ValidationError,
 } from '@nostro-labs/nostro'
 import type { CostBasisMethod, AssetId, OpeningCosts, AccountKindMap } from '@nostro-labs/nostro'
 import { readFile } from 'node:fs/promises'
@@ -740,6 +741,10 @@ ${COMMON_HELP}`,
           ...entity,
           ...(reportingAsset !== undefined ? { reportingAsset } : {}),
           ...(openingCosts !== undefined ? { openingCosts } : {}),
+        }).catch((err: unknown) => {
+          // A malformed --price is a bad command line (exit 2), not a failure of the report.
+          if (err instanceof ValidationError && err.field === 'price') throw new UsageError(`--price: ${err.message.slice('price: '.length)}`)
+          throw err
         })
         if (isJson) {
           await write(io.stdout, json(holdingsJson(report)))
